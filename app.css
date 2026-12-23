@@ -44,8 +44,9 @@ button { font: inherit; cursor: pointer; }
 .estado { font-size: 13px; color: #B9B9C0; margin: 8px 0 10px; min-height: 16px; }
 .estado.sin { color: #FFB86B; }
 .pestanas { display: flex; gap: 4px; }
-.pestanas button { flex: 1; background: none; border: 0; color: #B9B9C0; padding: 12px 4px 13px;
+.pestanas button { flex: 1; white-space: nowrap; background: none; border: 0; color: #B9B9C0; padding: 12px 4px 13px;
   border-bottom: 3px solid transparent; font-weight: 600; font-size: 15px; }
+@media (max-width: 400px) { .pestanas button { font-size: 14px; } .pestanas button[data-p=todo] { flex: .6; } }
 .pestanas button.on { color: #fff; border-bottom-color: var(--rojo); }
 .pestanas span { font-weight: 400; opacity: .85; }
 
