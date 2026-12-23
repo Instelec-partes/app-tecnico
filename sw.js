@@ -1,5 +1,5 @@
 /* Guarda la app en el dispositivo para que abra sin cobertura */
-var CACHE = 'instelec-tecnico-v1';
+var CACHE = 'instelec-tecnico-v2';
 var BASICO = [
   './', 'index.html', 'app.css', 'app.js', 'config.js', 'firebase-config.js', 'manifest.json',
   'icon-192.png', 'icon-512.png',
@@ -17,7 +17,7 @@ self.addEventListener('activate', function (e) {
   }).then(function () { return self.clients.claim(); }));
 });
 
-// Archivos de la app: se sirven desde el dispositivo y se actualizan por detrás cuando hay cobertura.
+// Con cobertura: siempre la versión más nueva (y se guarda). Sin cobertura: la guardada en el dispositivo.
 self.addEventListener('fetch', function (e) {
   var r = e.request;
   if (r.method !== 'GET') return;
@@ -25,12 +25,14 @@ self.addEventListener('fetch', function (e) {
   var propio = url.origin === location.origin || url.hostname === 'www.gstatic.com';
   if (!propio) return;
   e.respondWith(caches.open(CACHE).then(function (c) {
-    return c.match(r, { ignoreSearch: url.origin === location.origin }).then(function (guardado) {
-      var red = fetch(r).then(function (resp) {
-        if (resp && resp.ok) c.put(r, resp.clone());
-        return resp;
-      }).catch(function () { return guardado; });
-      return guardado || red;
+    var opciones = { ignoreSearch: url.origin === location.origin };
+    var red = new Promise(function (ok, mal) {
+      var t = setTimeout(mal, 5000);
+      fetch(r, { cache: 'no-cache' }).then(function (resp) {
+        clearTimeout(t);
+        if (resp && resp.ok) { c.put(r, resp.clone()); ok(resp); } else mal();
+      }, function () { clearTimeout(t); mal(); });
     });
+    return red.catch(function () { return c.match(r, opciones); });
   }));
 });
