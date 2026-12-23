@@ -1,5 +1,77 @@
 <!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>INSTELEC · App del técnico</title></head>
-<body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;color:#222">
-<p>INSTELEC · App del técnico — en preparación.</p></body></html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A0A0F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>INSTELEC · Técnico</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- Pantalla de carga -->
+<div id="v-carga" class="vista activa">
+  <div class="carga"><div class="marca">INSTELEC</div><div class="raya"></div></div>
+</div>
+
+<!-- 1 · Entrar -->
+<div id="v-login" class="vista">
+  <div class="login">
+    <div class="marca grande">INSTELEC</div>
+    <div class="raya"></div>
+    <p class="sub">Partes de trabajo</p>
+    <form id="f-login" autocomplete="on">
+      <label>Correo
+        <input id="l-correo" type="email" autocomplete="username" inputmode="email" required>
+      </label>
+      <label>Contraseña
+        <span class="pass">
+          <input id="l-clave" type="password" autocomplete="current-password" required>
+          <button type="button" id="l-ver" class="ojo" aria-label="Ver contraseña">Ver</button>
+        </span>
+      </label>
+      <div id="l-error" class="error" hidden></div>
+      <button type="submit" id="l-entrar" class="btn principal">ENTRAR</button>
+      <button type="button" id="l-olvido" class="enlace">¿Has olvidado la contraseña?</button>
+    </form>
+  </div>
+</div>
+
+<!-- 2 · Mi trabajo -->
+<div id="v-trabajo" class="vista">
+  <header class="cab">
+    <div class="cab-fila">
+      <div>
+        <div class="marca">INSTELEC</div>
+        <div class="hola" id="t-hola"></div>
+      </div>
+      <button id="t-menu" class="icono" aria-label="Menú">⋯</button>
+    </div>
+    <div id="t-estado" class="estado"></div>
+    <nav class="pestanas" id="t-pestanas">
+      <button data-p="avisos" class="on">Avisos <span id="n-avisos"></span></button>
+      <button data-p="mant">Mantenimientos <span id="n-mant"></span></button>
+      <button data-p="todo">Todo</button>
+    </nav>
+  </header>
+  <main id="t-lista" class="lista"></main>
+  <div id="t-menu-caja" class="menu" hidden>
+    <button id="m-actualizar">Actualizar ahora</button>
+    <button id="m-salir">Cerrar sesión</button>
+    <div class="ver" id="m-version"></div>
+  </div>
+</div>
+
+<div id="aviso-flot" class="flot" hidden></div>
+
+<script src="config.js"></script>
+<script src="firebase-config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
