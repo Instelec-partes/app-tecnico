@@ -1,10 +1,13 @@
-/* INSTELEC · App del técnico — piezas 1 (entrar) y 2 (Mi trabajo) */
+/* INSTELEC · App del técnico — 1 entrar · 2 Mi trabajo · 3 ficha · 4 hacer parte */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var DEMO = /[?&]demo=1/.test(location.search);
   var auth = null, usuario = null, datos = null, refrescando = false;
   var pestana = leer('mt_pestana') || 'avisos';
+  var PREG_DEF = ['¿Funciona bien y la has probado varias veces?', '¿Estás seguro de que no volverá a fallar por lo mismo?',
+    '¿Has terminado todo lo que tenías que hacer en este trabajo?', '¿Queda todo como el cliente espera?', '¿Te irías tranquilo si esta puerta fuera la de tu casa?'];
+  var PARTES = {}, colaPend = [], PARTE_ACT = null, enviando = false, tGuardar = null, DBP = null;
 
   function leer(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function guardar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -47,7 +50,7 @@
     vista('v-trabajo');
     $('t-hola').textContent = datos && datos.tecnico ? 'Hola, ' + datos.tecnico.nombre : u.email;
     pintar();
-    refrescar();
+    cargarPartes().then(function () { pintar(); enviarCola(); refrescar(); });
   });
 
   // ---------- 1 · Entrar ----------
@@ -86,6 +89,7 @@
 
   function refrescar() {
     if (refrescando || !usuario) return;
+    enviarCola();
     if (!window.API_URL) { estado(datos ? 'Datos guardados de las ' + hora(datos._ts) : 'La conexión con la oficina se activará en breve.', true); return; }
     if (!navigator.onLine) { estado(datos ? 'Sin cobertura · datos de las ' + hora(datos._ts) : 'Sin cobertura', true); return; }
     refrescando = true; estado('Actualizando…');
@@ -121,25 +125,30 @@
     if (pestana === 'todo') h += '<span class="chip tipo">' + (it.clase === 'mant' ? 'Mantenimiento' : 'Aviso') + '</span>';
     if (it.ruta) h += '<span class="chip">Ruta: ' + esc(it.ruta) + '</span>';
     if (it.vencido) h += '<span class="chip">Tocaba el ' + esc(it.vencido) + '</span>';
+    if (!hecho) h += chipLlamar(it);
     h += '</div>';
     if (it.motivo && !hecho) h += '<div class="motivo">' + esc(it.motivo) + '</div>';
     if (hecho) h += '<div class="estado-h">Hecho hoy · ' + esc(it.estadoTxt || 'enviado a la oficina') + '</div>';
-    return h + '</button>';
+    return h.replace('<button class="tarjeta', '<button class="tarjeta' + (!hecho && citaPronto(it) ? ' cita' : '')) + '</button>';
   }
 
   function pintar() {
     var L = $('t-lista');
     document.querySelectorAll('#t-pestanas button').forEach(function (b) { b.classList.toggle('on', b.dataset.p === pestana); });
     if (!datos) { L.innerHTML = '<div class="vacio">' + (window.API_URL ? 'Cargando tu trabajo…' : 'Aquí verás tus avisos y mantenimientos.') + '</div>'; $('n-avisos').textContent = ''; $('n-mant').textContent = ''; return; }
-    var av = (datos.avisos || []).map(function (x) { x.clase = 'aviso'; return x; });
-    var mt = (datos.mantenimientos || []).map(function (x) { x.clase = 'mant'; return x; });
+    var av = (datos.avisos || []).map(function (x) { x.clase = 'aviso'; return marcarLocal(x); });
+    var mt = (datos.mantenimientos || []).map(function (x) { x.clase = 'mant'; return marcarLocal(x); });
     var pend = function (a) { return a.filter(function (x) { return !x.hecho; }); };
     $('n-avisos').textContent = '(' + pend(av).length + ')';
     $('n-mant').textContent = '(' + pend(mt).length + ')';
     var lista = pestana === 'avisos' ? av : pestana === 'mant' ? mt : av.concat(mt);
     var p = pend(lista), hechos = lista.filter(function (x) { return x.hecho; });
-    p.sort(function (a, b) { return (b.urgente ? 1 : 0) - (a.urgente ? 1 : 0) || String(a.orden || '').localeCompare(String(b.orden || '')); });
+    p.sort(function (a, b) { return grupoOrden(a) - grupoOrden(b) || String(a.orden || '').localeCompare(String(b.orden || '')); });
     var h = datos.demo ? '<div class="demo">Datos de ejemplo: así se verá la pantalla.</div>' : '';
+    var nCola = colaPend.length;
+    if (nCola) h += '<div class="cola-aviso">' + nCola + (nCola === 1 ? ' parte guardado' : ' partes guardados') + ' en el dispositivo · se enviarán solos en cuanto haya cobertura.</div>';
+    var porLlamar = p.filter(function (x) { return grupoOrden(x) === 2; }).length;
+    if (porLlamar) h += '<div class="grupo llam">📞 ' + porLlamar + ' por llamar antes de ir</div>';
     if (!p.length && !hechos.length) h += '<div class="vacio">' + (pestana === 'mant' ? 'No tienes mantenimientos vencidos.' : pestana === 'avisos' ? 'No tienes avisos pendientes.' : 'No tienes trabajo pendiente.') + '</div>';
     else if (!p.length) h += '<div class="vacio">Todo hecho. ¡Buen trabajo!</div>';
     h += p.map(tarjeta).join('');
@@ -218,8 +227,12 @@
     // 4 · Cómo entrar
     var ent = filaEnt('Llave', f.llave) + filaEnt('Mando', f.mando) + filaEnt('Código', f.trinario);
     if (ent) h += '<div class="f-caja f-ent"><div class="tit">CÓMO ENTRAR</div>' + ent + '</div>';
-    // 5 · Concertar visita
-    if (f.concertar && (f.concertar.texto || f.concertar.nombre || f.concertar.telefono)) h += '<button class="f-concertar" id="f-concertar"><span>📞 Concertar visita</span><span>›</span></button>';
+    // 5 · Llamar antes de ir
+    if (hayLlamar(it)) {
+      var ll = llamada(it);
+      h += '<button class="f-concertar llamar-antes' + (ll ? ' ok' : '') + '" id="f-concertar"><span>📞 Llamar antes de ir' +
+        (ll ? '<small>' + esc(textoLlamada(ll)) + '</small>' : '<small>Hay que llamar antes de ir</small>') + '</span><span>›</span></button>';
+    }
     // 6 · El aviso
     h += '<div class="f-caja f-aviso"><div class="tit">' + (it.clase === 'mant' ? 'MANTENIMIENTO' : 'EL AVISO') + '</div>';
     if (it.urgente) h += '<p><span class="chip urg">URGENTE</span></p>';
@@ -230,10 +243,10 @@
     h += '</div>';
     $('f-cuerpo').innerHTML = h;
     // Pie
-    var falta = obl.length && !leido(it);
-    $('f-hacer').disabled = !!falta || !!it.hecho;
-    $('f-hacer').textContent = it.hecho ? 'PARTE ENVIADO' : 'HACER PARTE';
-    $('f-pie-txt').textContent = it.hecho ? '' : falta ? 'Lee lo IMPORTANTE y pulsa «LEÍDO» para poder empezar.' : '';
+    var falta = obl.length && !leido(it), faltaLl = hayLlamar(it) && !llamada(it);
+    $('f-hacer').disabled = !!falta || !!faltaLl || !!it.hecho;
+    $('f-hacer').textContent = it.hecho ? 'PARTE ENVIADO' : borradorDe(it.id) ? 'SEGUIR CON EL PARTE' : 'HACER PARTE';
+    $('f-pie-txt').textContent = it.hecho ? '' : falta ? 'Lee lo IMPORTANTE y pulsa «LEÍDO» para poder empezar.' : faltaLl ? 'Antes de empezar, pulsa «Llamar antes de ir».' : '';
   }
 
   function abrirHoja(titulo, html) { $('hoja-tit').textContent = titulo; $('hoja-cuerpo').innerHTML = html; $('hoja').hidden = false; }
@@ -241,7 +254,11 @@
 
   function prepararFicha() {
     $('f-volver').addEventListener('click', function () { if (history.state && history.state.v === 'ficha') history.back(); else cerrarFicha(); });
-    window.addEventListener('popstate', function () { cerrarHoja(); if (fichaActual) cerrarFicha(); });
+    window.addEventListener('popstate', function () {
+      cerrarHoja();
+      if (PARTE_ACT && $('v-parte').classList.contains('activa')) { dbPut(PARTE_ACT); PARTE_ACT = null; if (fichaActual) { pintarFicha(); vista('v-ficha'); return; } }
+      if (fichaActual) cerrarFicha();
+    });
     $('f-cuerpo').addEventListener('click', function (e) {
       if (!fichaActual) return;
       if (e.target.id === 'f-leido') {
@@ -249,19 +266,330 @@
         guardar(claveLeido(fichaActual), JSON.stringify({ ts: Date.now() }));
         pintarFicha(); flot('Anotado: indicaciones leídas.');
       }
-      if (e.target.closest('#f-concertar')) {
-        var c = (fichaActual.ficha || {}).concertar || {};
-        var h = '';
-        if (c.texto) h += '<div class="dato"><small>Persona de contacto</small>' + esc(c.texto) + '</div>';
-        if (c.nombre) h += '<div class="dato"><small>Nombre</small>' + esc(c.nombre) + (c.cargo ? ' · ' + esc(c.cargo) : '') + '</div>';
-        if (c.notas) h += '<div class="dato"><small>Notas de la oficina</small>' + esc(c.notas) + '</div>';
-        if (c.telefono) h += '<a class="llamar" href="tel:' + esc(String(c.telefono).replace(/\s/g, '')) + '">Llamar · ' + esc(c.telefono) + '</a>';
-        abrirHoja('Concertar visita', h);
-      }
+      if (e.target.closest('#f-concertar')) hojaLlamar();
     });
+    $('hoja-cuerpo').addEventListener('click', clicHoja);
     $('hoja-cerrar').addEventListener('click', cerrarHoja);
     $('hoja').addEventListener('click', function (e) { if (e.target.id === 'hoja') cerrarHoja(); });
-    $('f-hacer').addEventListener('click', function () { flot('El parte llegará en la próxima versión.'); });
+    $('f-hacer').addEventListener('click', function () { if (fichaActual && !this.disabled) abrirParte(fichaActual); });
+    prepararParte();
+  }
+
+  // ---------- 3b · Llamar antes de ir ----------
+  function hayLlamar(it) { var c = (it.ficha || {}).concertar; return !!(c && (c.texto || c.nombre || c.telefono)); }
+  function claveLl(it) { return 'mt_llamada_' + it.id; }
+  function llamada(it) { try { return JSON.parse(leer(claveLl(it)) || 'null'); } catch (e) { return null; } }
+  function guardarLlamada(it, cambios) {
+    var ll = llamada(it) || { ts: Date.now(), historial: [] };
+    Object.keys(cambios).forEach(function (k) { ll[k] = cambios[k]; });
+    ll.historial = (ll.historial || []).concat([{ ts: Date.now(), que: cambios._que || '' }]).slice(-10);
+    delete ll._que;
+    guardar(claveLl(it), JSON.stringify(ll));
+    return ll;
+  }
+  function dosD(n) { return ('0' + n).slice(-2); }
+  function isoDia(d) { return d.getFullYear() + '-' + dosD(d.getMonth() + 1) + '-' + dosD(d.getDate()); }
+  function fechaCorta(iso) {
+    var m = String(iso || '').match(/(\d{4})-(\d{2})-(\d{2})/); if (!m) return '';
+    var d = new Date(+m[1], +m[2] - 1, +m[3]), hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    var dif = Math.round((d - hoy) / 86400000);
+    if (dif === 0) return 'hoy'; if (dif === 1) return 'mañana';
+    return ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1);
+  }
+  function textoLlamada(ll) {
+    var t = (ll.tipo === 'hablado' ? 'Hablado' : 'Llamado') + ' a las ' + hora(ll.ts);
+    if (ll.nocontesta) return t + ' · no contesta, vuelve a llamar';
+    if (ll.cita && ll.cita.dia) return t + ' · quedado ' + fechaCorta(ll.cita.dia) + (ll.cita.hora ? ' a las ' + ll.cita.hora : '') + (ll.cita.nota ? ' · ' + ll.cita.nota : '');
+    return t + ' · sin hora';
+  }
+  function citaPronto(it) {
+    if (!hayLlamar(it)) return false;
+    var ll = llamada(it); if (!ll || !ll.cita || !ll.cita.dia || ll.nocontesta) return false;
+    var m = ll.cita.dia.split('-'), h = String(ll.cita.hora || '00:00').split(':');
+    var t = new Date(+m[0], +m[1] - 1, +m[2], +h[0] || 0, +h[1] || 0).getTime();
+    return Date.now() >= t - ((datos && datos.margenCita) || 60) * 60000;
+  }
+  function porLlamar(it) { if (!hayLlamar(it)) return false; var ll = llamada(it); return !ll || !!ll.nocontesta; }
+  function grupoOrden(it) { return citaPronto(it) ? 0 : it.urgente ? 1 : porLlamar(it) ? 2 : 3; }
+  function chipLlamar(it) {
+    if (!hayLlamar(it)) return '';
+    var ll = llamada(it);
+    if (!ll) return '<span class="chip llam">📞 Llamar antes de ir</span>';
+    if (ll.nocontesta) return '<span class="chip llam">📞 No contestó · volver a llamar</span>';
+    if (ll.cita && ll.cita.dia) return '<span class="chip cita">Quedado: ' + esc(fechaCorta(ll.cita.dia)) + (ll.cita.hora ? ' · ' + esc(ll.cita.hora) : '') + '</span>';
+    return '<span class="chip ok">📞 Hablado</span>';
+  }
+
+  function hojaLlamar() {
+    var it = fichaActual, c = (it.ficha || {}).concertar || {}, ll = llamada(it), h = '';
+    if (ll) h += '<div class="ll-estado">✓ ' + esc(textoLlamada(ll)) + '</div>';
+    if (c.texto) h += '<div class="dato"><small>Persona de contacto</small>' + esc(c.texto) + '</div>';
+    if (c.nombre) h += '<div class="dato"><small>Nombre</small>' + esc(c.nombre) + (c.cargo ? ' · ' + esc(c.cargo) : '') + '</div>';
+    if (c.notas) h += '<div class="dato"><small>Notas de la oficina</small>' + esc(c.notas) + '</div>';
+    if (c.telefono) h += '<a class="llamar" data-acc="llamar" href="tel:' + esc(String(c.telefono).replace(/\s/g, '')) + '">Llamar · ' + esc(c.telefono) + '</a>';
+    h += '<button class="btn gris" data-acc="hablado">Ya he hablado con él</button>';
+    if (ll) h += '<button class="btn gris" data-acc="quedado">Cambiar lo que hemos quedado</button>';
+    abrirHoja('Llamar antes de ir', h);
+  }
+  function hojaQuedado() {
+    var hoy = new Date(), man = new Date(); man.setDate(man.getDate() + 1);
+    var h = '<p class="preg">¿Habéis quedado?</p>' +
+      '<button class="btn verde" data-acc="q-si">Sí, hemos quedado</button>' +
+      '<div id="q-form" class="q-form" hidden>' +
+        '<div class="q-dias"><button data-acc="q-dia" data-d="' + isoDia(hoy) + '">Hoy</button><button data-acc="q-dia" data-d="' + isoDia(man) + '">Mañana</button><button data-acc="q-otro">Otro día</button></div>' +
+        '<input type="date" id="q-fecha" hidden>' +
+        '<label>Hora (si la hay)<input type="time" id="q-hora"></label>' +
+        '<label>Nota (opcional)<input id="q-nota" placeholder="Ej.: abre el conserje"></label>' +
+        '<button class="btn principal" data-acc="q-guardar">GUARDAR</button>' +
+      '</div>' +
+      '<button class="btn gris" data-acc="q-sinhora">Sin hora · voy cuando me toque</button>' +
+      '<button class="btn gris" data-acc="q-nocontesta">No contesta</button>';
+    abrirHoja('Llamar antes de ir', h);
+  }
+  function clicHoja(e) {
+    var b = e.target.closest('[data-acc]'); if (!b || !fichaActual) return;
+    var it = fichaActual, acc = b.dataset.acc;
+    if (acc === 'llamar') { guardarLlamada(it, { tipo: 'llamado', _que: 'llamar' }); setTimeout(hojaQuedado, 700); pintarFicha(); return; }
+    if (acc === 'hablado') { guardarLlamada(it, { tipo: 'hablado', _que: 'hablado' }); hojaQuedado(); pintarFicha(); return; }
+    if (acc === 'quedado') { hojaQuedado(); return; }
+    if (acc === 'q-si') { $('q-form').hidden = false; b.hidden = true; return; }
+    if (acc === 'q-dia' || acc === 'q-otro') {
+      document.querySelectorAll('.q-dias button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      var fi = $('q-fecha');
+      if (acc === 'q-otro') { fi.hidden = false; fi.focus(); } else { fi.hidden = true; fi.value = b.dataset.d; }
+      return;
+    }
+    if (acc === 'q-guardar') {
+      var dia = $('q-fecha').value;
+      if (!dia) { flot('Elige el día: hoy, mañana u otro día.'); return; }
+      guardarLlamada(it, { cita: { dia: dia, hora: $('q-hora').value, nota: $('q-nota').value.trim() }, nocontesta: false, _que: 'quedado' });
+      cerrarHoja(); pintarFicha(); flot('Anotado. Ese día te sale arriba una hora antes.'); return;
+    }
+    if (acc === 'q-sinhora') { guardarLlamada(it, { cita: null, nocontesta: false, _que: 'sin hora' }); cerrarHoja(); pintarFicha(); flot('Anotado: sin hora.'); return; }
+    if (acc === 'q-nocontesta') { guardarLlamada(it, { cita: null, nocontesta: true, _que: 'no contesta' }); cerrarHoja(); pintarFicha(); flot('Anotado. Te sale arriba para volver a llamar.'); }
+  }
+
+  // ---------- 4 · Hacer parte (se guarda en el dispositivo; se envía cuando hay cobertura) ----------
+  function uid() { return usuario ? usuario.uid : 'demo'; }
+  function db() {
+    if (DBP) return DBP;
+    DBP = new Promise(function (ok, mal) {
+      var r = indexedDB.open('instelec-partes', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('partes', { keyPath: 'clave' }); };
+      r.onsuccess = function () { ok(r.result); }; r.onerror = function () { mal(r.error); };
+    });
+    return DBP;
+  }
+  function dbTx(modo, fn) {
+    return db().then(function (d) {
+      return new Promise(function (ok, mal) {
+        var tx = d.transaction('partes', modo), st = tx.objectStore('partes'), res = fn(st);
+        tx.oncomplete = function () { ok(res && res.result !== undefined ? res.result : undefined); };
+        tx.onerror = function () { mal(tx.error); };
+      });
+    });
+  }
+  function dbPut(o) { o.clave = o.uid + '|' + o.id; return dbTx('readwrite', function (st) { st.put(o); }); }
+  function dbDel(o) { return dbTx('readwrite', function (st) { st.delete(o.uid + '|' + o.id); }); }
+  function cargarPartes() {
+    return dbTx('readonly', function (st) { return st.getAll(); }).then(function (todos) {
+      PARTES = {}; var hoyIso = isoDia(new Date());
+      (todos || []).forEach(function (r) {
+        if (r.uid !== uid()) return;
+        if (r.estado === 'enviado' && isoDia(new Date(r.enviadoTs || 0)) !== hoyIso) { dbDel(r); return; }
+        PARTES[r.id] = r;
+      });
+      recalcCola();
+    }).catch(function () { flot('Este dispositivo no deja guardar partes sin cobertura.'); });
+  }
+  function recalcCola() { colaPend = Object.keys(PARTES).map(function (k) { return PARTES[k]; }).filter(function (r) { return r.estado === 'cola'; }); }
+  function borradorDe(id) { var r = PARTES[id]; return r && r.estado === 'borrador' ? r : null; }
+  function marcarLocal(x) {
+    var r = PARTES[x.id];
+    if (r && r.estado === 'cola') { x.hecho = true; x.estadoTxt = 'guardado · se enviará con cobertura'; }
+    else if (r && r.estado === 'enviado') { x.hecho = true; x.estadoTxt = 'enviado a la oficina'; }
+    else if (r && r.estado === 'error') { x.hecho = false; x.motivo = '⚠ No se pudo entregar: ' + (r.error || '') + ' · llama a la oficina'; }
+    return x;
+  }
+
+  function abrirParte(it) {
+    var r = PARTES[it.id];
+    if (!r || r.estado === 'error') {
+      r = r || { id: it.id, uid: uid(), clase: it.clase, cliente: it.cliente, puerta: it.puerta, estado: 'borrador',
+        uuid: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), abierto: Date.now(),
+        que: '', material: [''], fotoAntes: '', fotoDespues: '', remate: { v: '', que: '', cuando: '' }, auto: {}, firma: '', firmante: '' };
+      r.estado = 'borrador'; PARTES[it.id] = r; dbPut(r);
+    }
+    PARTE_ACT = r;
+    $('p-edif').textContent = it.cliente || 'Sin cliente';
+    $('p-puerta').textContent = (it.puerta || '') + (it.poblacion ? ' · ' + it.poblacion : '');
+    $('p-pie-txt').textContent = 'Se guarda solo mientras escribes.'; $('p-pie-txt').classList.add('gris');
+    vista('v-parte'); pintarParte(); window.scrollTo(0, 0);
+    history.pushState({ v: 'parte', id: it.id }, '');
+  }
+  function preguntas() { var p = (datos && datos.verificacion) || []; return p.length ? p : PREG_DEF; }
+  function sec(t, html, cls) { return '<section class="p-sec' + (cls ? ' ' + cls : '') + '"><h3>' + t + '</h3>' + html + '</section>'; }
+  function sino(acc, val, extra) {
+    return '<div class="sino"><button data-acc="' + acc + '" data-v="no"' + (extra || '') + ' class="' + (val === 'no' ? 'on no' : '') + '">No</button>' +
+      '<button data-acc="' + acc + '" data-v="si"' + (extra || '') + ' class="' + (val === 'si' ? 'on si' : '') + '">Sí</button></div>';
+  }
+  function cajaFoto(k, txt) {
+    var v = PARTE_ACT[k];
+    return v ? '<div class="p-foto"><img src="' + v + '" alt="' + txt + '"><span>' + txt + '</span><button data-acc="foto-x" data-k="' + k + '">Quitar</button></div>'
+             : '<label class="p-foto-btn">📷 ' + txt + '<input type="file" accept="image/*" capture="environment" data-foto="' + k + '" hidden></label>';
+  }
+  function pintarParte() {
+    var r = PARTE_ACT, aviso = r.clase === 'aviso', h = '';
+    h += sec('¿Qué has hecho?' + (aviso ? ' <em>obligatorio</em>' : ''), '<textarea id="p-que" rows="5" placeholder="' + (aviso ? 'Cuenta lo que has hecho en esta puerta.' : 'Si has hecho algo además de la revisión, cuéntalo aquí.') + '">' + esc(r.que) + '</textarea>');
+    h += sec('Material puesto', r.material.map(function (m, i) {
+      return '<div class="p-mat"><input data-mat="' + i + '" value="' + esc(m) + '" placeholder="Pieza y cantidad (ej.: 1 fotocélula)"><button data-acc="mat-x" data-i="' + i + '" aria-label="Quitar">✕</button></div>';
+    }).join('') + '<button class="btn borde" data-acc="mat-mas">+ Añadir otra línea</button>');
+    h += sec('Fotos', '<div class="p-fotos">' + cajaFoto('fotoAntes', 'Antes') + cajaFoto('fotoDespues', 'Después') + '</div>');
+    h += sec('¿Queda algo por rematar en este trabajo? <em>obligatorio</em>', sino('rem', r.remate.v) +
+      (r.remate.v === 'si' ? '<input id="p-rem-que" value="' + esc(r.remate.que) + '" placeholder="¿Qué queda?"><input id="p-rem-cuando" value="' + esc(r.remate.cuando) + '" placeholder="¿Cuándo lo rematas?">' : ''));
+    if (aviso) {
+      h += sec('Antes de terminar <em>obligatorio</em>', preguntas().map(function (q, i) {
+        var a = r.auto[q] || {};
+        return '<div class="p-preg"><p>' + esc(q) + '</p>' + sino('aut', a.v, ' data-q="' + i + '"') +
+          (a.v === 'no' ? '<textarea data-autm="' + i + '" rows="2" placeholder="Cuenta por qué">' + esc(a.m || '') + '</textarea>' : '') + '</div>';
+      }).join(''), 'p-auto');
+    }
+    h += sec('Firma del cliente <em>si está presente</em>', '<div class="p-firma-caja"><canvas id="p-firma"></canvas>' +
+      (r.firma ? '' : '<span id="p-firma-vacia" class="p-firma-vacia">Firme aquí con el dedo</span>') + '</div>' +
+      '<button class="btn borde" data-acc="firma-x">Borrar firma</button>' +
+      '<input id="p-firmante" value="' + esc(r.firmante) + '" placeholder="Nombre de quien firma">');
+    $('p-cuerpo').innerHTML = h;
+    prepararFirma();
+  }
+  function limpiarAviso() { var t = $('p-pie-txt'); if (!t.classList.contains('gris')) { t.textContent = 'Se guarda solo mientras escribes.'; t.classList.add('gris'); } }
+  function guardarBorrador() { clearTimeout(tGuardar); tGuardar = setTimeout(function () { if (PARTE_ACT) dbPut(PARTE_ACT); }, 400); }
+  function prepararFirma() {
+    var c = $('p-firma'); if (!c) return;
+    var dpr = window.devicePixelRatio || 1, w = c.clientWidth || 300, hh = 190;
+    c.width = w * dpr; c.height = hh * dpr; c.style.height = hh + 'px';
+    var x = c.getContext('2d'); x.scale(dpr, dpr); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#0A0A0F';
+    if (PARTE_ACT.firma) { var im = new Image(); im.onload = function () { x.drawImage(im, 0, 0, w, hh); }; im.src = PARTE_ACT.firma; }
+    var dib = false, ult = null, trazo = false;
+    function pos(e) { var b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
+    c.onpointerdown = function (e) { dib = true; trazo = false; ult = pos(e); try { c.setPointerCapture(e.pointerId); } catch (er) {} e.preventDefault(); };
+    c.onpointermove = function (e) { if (!dib) return; var p = pos(e); x.beginPath(); x.moveTo(ult[0], ult[1]); x.lineTo(p[0], p[1]); x.stroke(); ult = p; trazo = true; };
+    c.onpointerup = c.onpointercancel = function () {
+      if (!dib) return; dib = false; if (!trazo) return;
+      var o = document.createElement('canvas'); o.width = 600; o.height = Math.round(600 * hh / w);
+      var ox = o.getContext('2d'); ox.fillStyle = '#fff'; ox.fillRect(0, 0, o.width, o.height); ox.drawImage(c, 0, 0, o.width, o.height);
+      PARTE_ACT.firma = o.toDataURL('image/png'); guardarBorrador();
+      var v = $('p-firma-vacia'); if (v) v.hidden = true;
+    };
+  }
+  function comprimir(file) {
+    return new Promise(function (ok, mal) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var max = 1280, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        ok(c.toDataURL('image/jpeg', 0.72));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); mal(new Error('No se ha podido leer la foto')); };
+      img.src = url;
+    });
+  }
+  function faltaEnParte(r) {
+    var aviso = r.clase === 'aviso';
+    if (aviso && !String(r.que).trim()) return 'Escribe qué has hecho.';
+    if (!r.remate.v) return 'Contesta si queda algo por rematar.';
+    if (r.remate.v === 'si' && !String(r.remate.que).trim()) return 'Escribe qué queda por rematar.';
+    if (aviso) {
+      var ps = preguntas();
+      for (var i = 0; i < ps.length; i++) {
+        var a = r.auto[ps[i]] || {};
+        if (!a.v) return 'Contesta todas las preguntas de «Antes de terminar».';
+        if (a.v === 'no' && !String(a.m || '').trim()) return 'Donde has puesto «No», cuenta por qué.';
+      }
+    }
+    if (r.firma && !String(r.firmante).trim()) return 'Escribe el nombre de quien ha firmado.';
+    return '';
+  }
+  function enviarParte() {
+    var r = PARTE_ACT; if (!r) return;
+    var f = faltaEnParte(r);
+    if (f) { var t = $('p-pie-txt'); t.textContent = f; t.classList.remove('gris'); flot(f); return; }
+    if (!confirm('¿Enviar el parte a la oficina? Después ya no podrás cambiarlo.')) return;
+    var it = buscarItem(r.id) || {};
+    var le = leer(claveLeido(it)); try { r.leido = le ? JSON.parse(le).ts : null; } catch (e) { r.leido = null; }
+    r.llamada = hayLlamar(it) ? llamada(it) : null;
+    r.material = r.material.filter(function (m) { return String(m).trim(); });
+    if (r.remate.v !== 'si') r.remate = { v: 'no', que: '', cuando: '' };
+    r.estado = 'cola'; r.enviadoTs = Date.now(); r.error = '';
+    dbPut(r).then(function () {
+      recalcCola(); PARTE_ACT = null; fichaActual = null;
+      vista('v-trabajo'); pintar(); window.scrollTo(0, 0);
+      if (history.state && history.state.v === 'parte') history.go(-2);
+      flot(navigator.onLine ? 'Parte guardado. Enviando a la oficina…' : 'Parte guardado en el dispositivo. Se enviará solo cuando haya cobertura.');
+      enviarCola();
+    }).catch(function () { flot('No se ha podido guardar el parte. Vuelve a probar.'); });
+  }
+  function cargaUtil(r) {
+    return { uuid: r.uuid, itemId: r.id, clase: r.clase, que: r.que, material: r.material, fotoAntes: r.fotoAntes, fotoDespues: r.fotoDespues,
+      remate: r.remate, auto: preguntasRespondidas(r), firma: r.firma, firmante: r.firmante, abierto: r.abierto, enviado: r.enviadoTs,
+      leido: r.leido, llamada: r.llamada };
+  }
+  function preguntasRespondidas(r) { return Object.keys(r.auto || {}).map(function (q) { return { p: q, v: r.auto[q].v, m: r.auto[q].m || '' }; }); }
+  function enviarCola() {
+    if (enviando || !colaPend.length) return;
+    if (DEMO) { enviando = true; setTimeout(function () { colaPend.forEach(function (r) { r.estado = 'enviado'; dbPut(r); }); recalcCola(); enviando = false; pintar(); flot('Parte enviado a la oficina (ejemplo).'); }, 900); return; }
+    if (!usuario || !window.API_URL || !navigator.onLine) return;
+    enviando = true;
+    var lista = colaPend.slice(), algo = false;
+    var uno = function (i) {
+      if (i >= lista.length) return Promise.resolve();
+      var r = lista[i];
+      return usuario.getIdToken().then(function (token) {
+        return fetch(window.API_URL, { method: 'POST', body: JSON.stringify({ idToken: token, accion: 'enviarParte', parte: cargaUtil(r) }) });
+      }).then(function (x) { return x.json(); }).then(function (x) {
+        if (x.ok) { r.estado = 'enviado'; r.idOficina = x.id; algo = true; }
+        else { r.estado = 'error'; r.error = x.error || 'error'; }
+        return dbPut(r);
+      }).then(function () { return uno(i + 1); });
+    };
+    uno(0).catch(function () { /* sin conexión: se reintenta más tarde */ }).then(function () {
+      enviando = false; recalcCola(); pintar();
+      if (algo) { flot('Parte enviado a la oficina.'); refrescando = false; refrescar(); }
+    });
+  }
+  function prepararParte() {
+    $('p-volver').addEventListener('click', function () { if (PARTE_ACT) dbPut(PARTE_ACT); history.back(); });
+    $('p-enviar').addEventListener('click', enviarParte);
+    var cu = $('p-cuerpo');
+    cu.addEventListener('input', function (e) {
+      var r = PARTE_ACT, t = e.target; if (!r) return;
+      if (t.id === 'p-que') r.que = t.value;
+      else if (t.dataset.mat !== undefined) r.material[+t.dataset.mat] = t.value;
+      else if (t.id === 'p-rem-que') r.remate.que = t.value;
+      else if (t.id === 'p-rem-cuando') r.remate.cuando = t.value;
+      else if (t.dataset.autm !== undefined) { var q = preguntas()[+t.dataset.autm]; r.auto[q] = r.auto[q] || {}; r.auto[q].m = t.value; }
+      else if (t.id === 'p-firmante') r.firmante = t.value;
+      else return;
+      limpiarAviso(); guardarBorrador();
+    });
+    cu.addEventListener('change', function (e) {
+      var k = e.target.dataset && e.target.dataset.foto; if (!k || !e.target.files[0] || !PARTE_ACT) return;
+      var r = PARTE_ACT; flot('Preparando la foto…');
+      comprimir(e.target.files[0]).then(function (d) { r[k] = d; dbPut(r); if (PARTE_ACT === r) pintarParte(); })
+        .catch(function (er) { flot(er.message); });
+    });
+    cu.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-acc]'), r = PARTE_ACT; if (!b || !r) return;
+      var acc = b.dataset.acc;
+      if (acc === 'mat-mas') { r.material.push(''); pintarParte(); var ins = cu.querySelectorAll('[data-mat]'); ins[ins.length - 1].focus(); }
+      else if (acc === 'mat-x') { r.material.splice(+b.dataset.i, 1); if (!r.material.length) r.material.push(''); pintarParte(); }
+      else if (acc === 'foto-x') { if (!confirm('¿Quitar esta foto?')) return; r[b.dataset.k] = ''; pintarParte(); }
+      else if (acc === 'rem') { r.remate.v = b.dataset.v; pintarParte(); }
+      else if (acc === 'aut') { var q = preguntas()[+b.dataset.q]; r.auto[q] = r.auto[q] || {}; r.auto[q].v = b.dataset.v; pintarParte(); }
+      else if (acc === 'firma-x') { r.firma = ''; pintarParte(); }
+      else return;
+      limpiarAviso(); guardarBorrador();
+    });
   }
 
   // ---------- Modo ejemplo (?demo=1): solo para ver el diseño, sin datos reales ----------
@@ -281,7 +609,7 @@
           ficha: { direccion: 'Avenida de Europa 4, Lorca', obligatorias: [], informativas: ['Rampa con mucha pendiente: dejar el coche arriba.'], llave: 'Llavero Lorca 04', mando: '', trinario: '1-0-1-1-0-0-1-0' } },
         { id: 'P2', cliente: 'Edificio Alameda', puerta: 'GAR-01 Garaje', poblacion: 'Águilas', ruta: 'Águilas 1', vencido: '22/12/2026', orden: '2' }
       ] };
-    vista('v-trabajo'); $('t-hola').textContent = 'Hola, Antonio'; estado('Modo ejemplo'); pintar();
+    vista('v-trabajo'); $('t-hola').textContent = 'Hola, Antonio'; estado('Modo ejemplo'); cargarPartes().then(pintar);
     $('t-pestanas').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; pestana = b.dataset.p; pintar(); });
     $('t-lista').addEventListener('click', function (e) { var t = e.target.closest('.tarjeta'); if (t) abrirFicha(t.dataset.id); });
   }
