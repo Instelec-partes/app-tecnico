@@ -1,5 +1,5 @@
 /* Guarda la app en el dispositivo para que abra sin cobertura */
-var CACHE = 'instelec-tecnico-v2';
+var CACHE = 'instelec-tecnico-v3';
 var BASICO = [
   './', 'index.html', 'app.css', 'app.js', 'config.js', 'firebase-config.js', 'manifest.json',
   'icon-192.png', 'icon-512.png',

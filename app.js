@@ -26,6 +26,7 @@
   }
   $('m-version').textContent = 'Versión ' + (window.APP_VERSION || '');
 
+  prepararFicha();
   if (DEMO) { arrancarDemo(); return; }
 
   try {
@@ -151,7 +152,7 @@
     pestana = b.dataset.p; guardar('mt_pestana', pestana); pintar(); window.scrollTo(0, 0);
   });
   $('t-lista').addEventListener('click', function (e) {
-    if (e.target.closest('.tarjeta')) flot('La ficha del aviso llegará en la próxima versión.');
+    var t = e.target.closest('.tarjeta'); if (t) abrirFicha(t.dataset.id);
   });
   $('t-menu').addEventListener('click', function (e) { e.stopPropagation(); $('t-menu-caja').hidden = !$('t-menu-caja').hidden; });
   document.addEventListener('click', function () { $('t-menu-caja').hidden = true; });
@@ -166,20 +167,117 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refrescar(); });
   setInterval(function () { if (!document.hidden) refrescar(); }, 5 * 60 * 1000);
 
+
+  // ---------- 3 · Ficha del aviso ----------
+  var fichaActual = null;
+  function buscarItem(id) {
+    if (!datos) return null;
+    var todos = (datos.avisos || []).map(function (x) { x.clase = 'aviso'; return x; })
+      .concat((datos.mantenimientos || []).map(function (x) { x.clase = 'mant'; return x; }));
+    return todos.filter(function (x) { return String(x.id) === String(id); })[0] || null;
+  }
+  function claveLeido(it) { return 'mt_leido_' + it.id; }
+  function leido(it) { return !!leer(claveLeido(it)); }
+
+  function abrirFicha(id) {
+    var it = buscarItem(id); if (!it) return;
+    fichaActual = it;
+    pintarFicha();
+    vista('v-ficha'); window.scrollTo(0, 0);
+    if (!history.state || history.state.v !== 'ficha') history.pushState({ v: 'ficha', id: id }, '');
+  }
+  function cerrarFicha() { fichaActual = null; vista('v-trabajo'); }
+
+  function filaEnt(nombre, valor) { return valor ? '<div class="fila"><span>' + esc(nombre) + '</span><span>' + esc(valor) + '</span></div>' : ''; }
+
+  function pintarFicha() {
+    var it = fichaActual, f = it.ficha || {};
+    $('f-edif').textContent = it.cliente || 'Sin cliente';
+    $('f-puerta').textContent = (it.puerta || '') + (it.poblacion ? ' · ' + it.poblacion : '');
+    $('f-ruta').textContent = it.ruta ? 'Ruta: ' + it.ruta : '';
+    $('f-ruta').hidden = !it.ruta;
+    var h = '';
+    // 1 · Foto
+    h += f.foto ? '<img class="f-foto" src="' + esc(f.foto) + '" alt="Foto de la puerta" onerror="this.outerHTML=\'<div class=f-sinfoto>Foto no disponible sin cobertura</div>\'">'
+                : '<div class="f-sinfoto">Sin foto de la puerta</div>';
+    // 2 · Cómo ir
+    var destino = f.coordenadas || f.direccion || ((it.cliente || '') + ' ' + (it.poblacion || ''));
+    h += '<a class="f-ir" href="https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destino) + '" target="_blank" rel="noopener">📍 Cómo ir</a>';
+    // 3 · Indicaciones
+    var obl = f.obligatorias || [], inf = f.informativas || [];
+    if (obl.length) {
+      h += '<div class="f-caja f-obl"><div class="tit">⚠ IMPORTANTE</div>' + obl.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
+      h += leido(it) ? '<div class="leido-ok">✓ Leído</div>' : '<button class="leido" id="f-leido">LEÍDO</button>';
+      h += '</div>';
+    }
+    if (inf.length) h += '<div class="f-caja f-inf"><div class="tit">ⓘ A TENER EN CUENTA</div>' + inf.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</div>';
+    // 4 · Cómo entrar
+    var ent = filaEnt('Llave', f.llave) + filaEnt('Mando', f.mando) + filaEnt('Código', f.trinario);
+    if (ent) h += '<div class="f-caja f-ent"><div class="tit">CÓMO ENTRAR</div>' + ent + '</div>';
+    // 5 · Concertar visita
+    if (f.concertar && (f.concertar.nombre || f.concertar.telefono)) h += '<button class="f-concertar" id="f-concertar"><span>📞 Concertar visita</span><span>›</span></button>';
+    // 6 · El aviso
+    h += '<div class="f-caja f-aviso"><div class="tit">' + (it.clase === 'mant' ? 'MANTENIMIENTO' : 'EL AVISO') + '</div>';
+    if (it.urgente) h += '<p><span class="chip urg">URGENTE</span></p>';
+    if (it.clase === 'mant' && it.vencido) h += '<p>Tocaba el ' + esc(it.vencido) + '</p>';
+    if (it.motivo) h += '<p><b>' + esc(it.motivo) + '</b></p>';
+    if (f.queDice) h += '<p class="cliente">«' + esc(f.queDice) + '»</p>';
+    if (!it.urgente && !it.motivo && !f.queDice && !(it.clase === 'mant' && it.vencido)) h += '<p>Sin más detalles.</p>';
+    h += '</div>';
+    $('f-cuerpo').innerHTML = h;
+    // Pie
+    var falta = obl.length && !leido(it);
+    $('f-hacer').disabled = !!falta || !!it.hecho;
+    $('f-hacer').textContent = it.hecho ? 'PARTE ENVIADO' : 'HACER PARTE';
+    $('f-pie-txt').textContent = it.hecho ? '' : falta ? 'Lee lo IMPORTANTE y pulsa «LEÍDO» para poder empezar.' : '';
+  }
+
+  function abrirHoja(titulo, html) { $('hoja-tit').textContent = titulo; $('hoja-cuerpo').innerHTML = html; $('hoja').hidden = false; }
+  function cerrarHoja() { $('hoja').hidden = true; }
+
+  function prepararFicha() {
+    $('f-volver').addEventListener('click', function () { if (history.state && history.state.v === 'ficha') history.back(); else cerrarFicha(); });
+    window.addEventListener('popstate', function () { cerrarHoja(); if (fichaActual) cerrarFicha(); });
+    $('f-cuerpo').addEventListener('click', function (e) {
+      if (!fichaActual) return;
+      if (e.target.id === 'f-leido') {
+        // Se guarda en el dispositivo; se enviará a la oficina con el parte
+        guardar(claveLeido(fichaActual), JSON.stringify({ ts: Date.now() }));
+        pintarFicha(); flot('Anotado: indicaciones leídas.');
+      }
+      if (e.target.closest('#f-concertar')) {
+        var c = (fichaActual.ficha || {}).concertar || {};
+        var h = '';
+        if (c.nombre) h += '<div class="dato"><small>Nombre</small>' + esc(c.nombre) + (c.cargo ? ' · ' + esc(c.cargo) : '') + '</div>';
+        if (c.notas) h += '<div class="dato"><small>Notas de la oficina</small>' + esc(c.notas) + '</div>';
+        if (c.telefono) h += '<a class="llamar" href="tel:' + esc(String(c.telefono).replace(/\s/g, '')) + '">Llamar · ' + esc(c.telefono) + '</a>';
+        abrirHoja('Concertar visita', h);
+      }
+    });
+    $('hoja-cerrar').addEventListener('click', cerrarHoja);
+    $('hoja').addEventListener('click', function (e) { if (e.target.id === 'hoja') cerrarHoja(); });
+    $('f-hacer').addEventListener('click', function () { flot('El parte llegará en la próxima versión.'); });
+  }
+
   // ---------- Modo ejemplo (?demo=1): solo para ver el diseño, sin datos reales ----------
   function arrancarDemo() {
     datos = { demo: true, _ts: Date.now(), tecnico: { nombre: 'Antonio' },
       avisos: [
-        { id: 'N-1', cliente: 'Comunidad Altos del Río', puerta: 'PEA-01 Portal', poblacion: 'Lorca', ruta: 'Lorca 12', urgente: true, motivo: 'Rotura por golpe', fecha: '23/12', orden: '1' },
+        { id: 'N-1', cliente: 'Comunidad Altos del Río', puerta: 'PEA-01 Portal', poblacion: 'Lorca', ruta: 'Lorca 12', urgente: true, motivo: 'Rotura por golpe', fecha: '23/12', orden: '1',
+          ficha: { direccion: 'Calle Río Guadalentín 12, Lorca', obligatorias: ['Antes de abrir el cuadro, avisar al conserje: la puerta da a la salida de emergencia.'],
+            informativas: ['El perro del bajo suele estar suelto por las mañanas.'], llave: 'Llavero Lorca 12 · llave azul', mando: 'Mando 3 del llavero', trinario: '',
+            concertar: { nombre: 'María López', cargo: 'Presidenta', telefono: '600000000', notas: 'Mejor llamar por la tarde.' },
+            queDice: 'Un coche ha golpeado la hoja y no cierra del todo.' } },
         { id: 'N-2', cliente: 'Comunidad Las Palmeras', puerta: 'BAR-01 Barrera parking', poblacion: 'Águilas', ruta: 'Águilas 2', motivo: 'Hace ruido al cerrar', fecha: '22/12', orden: '2' },
         { id: 'N-3', cliente: 'Edificio Torre Guadalentín', puerta: 'GAR-01 Garaje salida', poblacion: 'Lorca', ruta: 'Lorca 05', motivo: 'Mando no funciona', fecha: '21/12', hecho: true, estadoTxt: 'enviado a la oficina' }
       ],
       mantenimientos: [
-        { id: 'P1', cliente: 'Residencial Puerta del Sol', puerta: 'GAR-01 Garaje entrada', poblacion: 'Lorca', ruta: 'Lorca 04', vencido: '20/12/2026', orden: '1' },
+        { id: 'P1', cliente: 'Residencial Puerta del Sol', puerta: 'GAR-01 Garaje entrada', poblacion: 'Lorca', ruta: 'Lorca 04', vencido: '20/12/2026', orden: '1',
+          ficha: { direccion: 'Avenida de Europa 4, Lorca', obligatorias: [], informativas: ['Rampa con mucha pendiente: dejar el coche arriba.'], llave: 'Llavero Lorca 04', mando: '', trinario: '1-0-1-1-0-0-1-0' } },
         { id: 'P2', cliente: 'Edificio Alameda', puerta: 'GAR-01 Garaje', poblacion: 'Águilas', ruta: 'Águilas 1', vencido: '22/12/2026', orden: '2' }
       ] };
     vista('v-trabajo'); $('t-hola').textContent = 'Hola, Antonio'; estado('Modo ejemplo'); pintar();
     $('t-pestanas').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; pestana = b.dataset.p; pintar(); });
-    $('t-lista').addEventListener('click', function (e) { if (e.target.closest('.tarjeta')) flot('La ficha del aviso llegará en la próxima versión.'); });
+    $('t-lista').addEventListener('click', function (e) { var t = e.target.closest('.tarjeta'); if (t) abrirFicha(t.dataset.id); });
   }
 })();
