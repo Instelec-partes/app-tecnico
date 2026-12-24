@@ -498,6 +498,7 @@
       '<button class="btn borde" data-acc="firma-x">Borrar firma</button>' +
       '<input id="p-firmante" value="' + esc(r.firmante) + '" placeholder="Nombre de quien firma">');
     $('p-cuerpo').innerHTML = h;
+    ponerLeer($('p-cuerpo'));
     prepararFirma();
   }
   function limpiarAviso() { var t = $('p-pie-txt'); if (!t.classList.contains('gris')) { t.textContent = 'Se guarda solo mientras escribes.'; t.classList.add('gris'); } }
@@ -651,6 +652,28 @@
     });
   }
 
+  // ---------- Leer en voz alta lo escrito o dictado (funciona sin cobertura con la voz del móvil) ----------
+  function ponerLeer(cont) {
+    if (!('speechSynthesis' in window)) return;
+    cont.querySelectorAll('textarea').forEach(function (ta) {
+      if (ta.nextElementSibling && ta.nextElementSibling.classList.contains('leer')) return;
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'leer'; b.textContent = '🔊 Escuchar lo escrito';
+      b.addEventListener('click', function (e) { e.stopPropagation(); leerTexto(ta.value); });
+      ta.insertAdjacentElement('afterend', b);
+    });
+  }
+  function leerTexto(t) {
+    t = String(t || '').trim();
+    if (!t) { flot('No hay nada escrito.'); return; }
+    try {
+      speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(t); u.lang = 'es-ES'; u.rate = 0.95;
+      var v = speechSynthesis.getVoices().filter(function (x) { return /^es/i.test(x.lang) && x.localService; })[0] || speechSynthesis.getVoices().filter(function (x) { return /^es/i.test(x.lang); })[0];
+      if (v) u.voice = v;
+      speechSynthesis.speak(u);
+    } catch (e) { flot('Este dispositivo no puede leer en voz alta.'); }
+  }
+
   // ---------- 5 · Toma de datos (pedida desde la oficina; se guarda sin cobertura) ----------
   function claveToma(it) { return 'TOMA|' + (it.puertaId || it.id); }
   function tomaHecha(it) { var r = PARTES[claveToma(it)]; return !!(r && (r.estado === 'cola' || r.estado === 'enviado')); }
@@ -688,6 +711,7 @@
       return '<details class="t2-sec"><summary>' + esc(sn) + ' <span>' + hechas + '/' + lista.length + '</span></summary>' + lista.map(campoToma).join('') + '</details>';
     }).join('');
     $('t2-cuerpo').innerHTML = h;
+    ponerLeer($('t2-cuerpo'));
   }
   function campoToma(q) {
     var v = String(TOMA_ACT.datos[q.id] || ''), lab = q.txt.charAt(0) + q.txt.slice(1).toLowerCase(), c;

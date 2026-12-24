@@ -228,3 +228,5 @@ button { font: inherit; cursor: pointer; }
 .t2-q select, .t2-q input, .t2-q textarea { display: block; width: 100%; padding: 12px; font: inherit; font-size: 16px; border: 1px solid #C9C9D0; border-radius: 10px; background: #fff; }
 .t2-q input { margin-top: 8px; }
 .t2-q select + input { margin-top: 8px; }
+
+.leer { display: inline-block; margin-top: 6px; border: 1px solid #C9C9D0; background: #fff; border-radius: 16px; padding: 6px 12px; font-size: 14px; font-weight: 600; color: #33333A; }
