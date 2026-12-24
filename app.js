@@ -417,9 +417,10 @@
     if (!r || r.estado === 'error') {
       r = r || { id: it.id, uid: uid(), clase: it.clase, cliente: it.cliente, puerta: it.puerta, estado: 'borrador',
         uuid: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), abierto: Date.now(),
-        que: '', material: [''], fotoAntes: '', fotoDespues: '', remate: { v: '', que: '', cuando: '' }, auto: {}, firma: '', firmante: '' };
+        que: '', material: [''], fotoAntes: '', fotoDespues: '', remate: { v: '', que: '', cuando: '' }, auto: {}, chk: {}, firma: '', firmante: '' };
       r.estado = 'borrador'; PARTES[it.id] = r; dbPut(r);
     }
+    r.chk = r.chk || {};
     PARTE_ACT = r;
     $('p-edif').textContent = it.cliente || 'Sin cliente';
     $('p-puerta').textContent = (it.puerta || '') + (it.poblacion ? ' · ' + it.poblacion : '');
@@ -427,6 +428,7 @@
     vista('v-parte'); pintarParte(); window.scrollTo(0, 0);
     history.pushState({ v: 'parte', id: it.id }, '');
   }
+  function checklistDe(r) { var it = buscarItem(r.id); var c = it && it.ficha && it.ficha.checklist; return c && c.length ? c : null; }
   function preguntas() { var p = (datos && datos.verificacion) || []; return p.length ? p : PREG_DEF; }
   function sec(t, html, cls) { return '<section class="p-sec' + (cls ? ' ' + cls : '') + '"><h3>' + t + '</h3>' + html + '</section>'; }
   function sino(acc, val, extra) {
@@ -445,6 +447,23 @@
       return '<div class="p-mat"><input data-mat="' + i + '" value="' + esc(m) + '" placeholder="Pieza y cantidad (ej.: 1 fotocélula)"><button data-acc="mat-x" data-i="' + i + '" aria-label="Quitar">✕</button></div>';
     }).join('') + '<button class="btn borde" data-acc="mat-mas">+ Añadir otra línea</button>');
     h += sec('Fotos', '<div class="p-fotos">' + cajaFoto('fotoAntes', 'Antes') + cajaFoto('fotoDespues', 'Después') + '</div>');
+    var chk = checklistDe(r);
+    if (chk) {
+      var tot = 0, hech = 0;
+      chk.forEach(function (f) { f.puntos.forEach(function (q) { tot++; if ((r.chk[q.id] || {}).e) hech++; }); });
+      h += sec('Revisión <em>obligatorio · ' + hech + ' de ' + tot + '</em>', '<div class="p-prog"><span style="width:' + Math.round(hech * 100 / tot) + '%"></span></div>' +
+        chk.map(function (f) {
+          return '<div class="p-fam">' + esc(f.nombre) + '</div>' + f.puntos.map(function (q) {
+            var v = r.chk[q.id] || {};
+            return '<div class="p-chk ' + (v.e || '') + '"><p>' + esc(q.texto) + '</p><div class="p-chk-b">' +
+              '<button data-acc="chk" data-id="' + esc(q.id) + '" data-v="ok" class="' + (v.e === 'ok' ? 'on' : '') + '">✓</button>' +
+              '<button data-acc="chk" data-id="' + esc(q.id) + '" data-v="mal" class="' + (v.e === 'mal' ? 'on' : '') + '">✗</button>' +
+              '<button data-acc="chk" data-id="' + esc(q.id) + '" data-v="na" class="' + (v.e === 'na' ? 'on' : '') + '">No aplica</button></div>' +
+              (v.e === 'mal' ? '<textarea data-chkm="' + esc(q.id) + '" rows="2" placeholder="¿Qué falla? (obligatorio)">' + esc(v.m || '') + '</textarea>' +
+                '<textarea data-chks="' + esc(q.id) + '" rows="2" placeholder="Solución, si la sabes">' + esc(v.s || '') + '</textarea>' : '') + '</div>';
+          }).join('');
+        }).join(''), 'p-chkl');
+    }
     h += sec('¿Queda algo por rematar en este trabajo? <em>obligatorio</em>', sino('rem', r.remate.v) +
       (r.remate.v === 'si' ? '<input id="p-rem-que" value="' + esc(r.remate.que) + '" placeholder="¿Qué queda?"><input id="p-rem-cuando" value="' + esc(r.remate.cuando) + '" placeholder="¿Cuándo lo rematas?">' : ''));
     if (aviso) {
@@ -497,6 +516,14 @@
   function faltaEnParte(r) {
     var aviso = r.clase === 'aviso';
     if (aviso && !String(r.que).trim()) return 'Escribe qué has hecho.';
+    var chk = checklistDe(r);
+    if (chk) {
+      for (var fi = 0; fi < chk.length; fi++) for (var qi = 0; qi < chk[fi].puntos.length; qi++) {
+        var q = chk[fi].puntos[qi], v = r.chk[q.id] || {};
+        if (!v.e) return 'Falta marcar en la revisión: «' + q.texto + '».';
+        if (v.e === 'mal' && !String(v.m || '').trim()) return 'En los puntos en rojo, escribe qué falla: «' + q.texto + '».';
+      }
+    }
     if (!r.remate.v) return 'Contesta si queda algo por rematar.';
     if (r.remate.v === 'si' && !String(r.remate.que).trim()) return 'Escribe qué queda por rematar.';
     if (aviso) {
@@ -531,8 +558,12 @@
   }
   function cargaUtil(r) {
     return { uuid: r.uuid, itemId: r.id, clase: r.clase, que: r.que, material: r.material, fotoAntes: r.fotoAntes, fotoDespues: r.fotoDespues,
-      remate: r.remate, auto: preguntasRespondidas(r), firma: r.firma, firmante: r.firmante, abierto: r.abierto, enviado: r.enviadoTs,
+      remate: r.remate, auto: preguntasRespondidas(r), checklist: checklistEnviar(r), firma: r.firma, firmante: r.firmante, abierto: r.abierto, enviado: r.enviadoTs,
       leido: r.leido, llamada: r.llamada };
+  }
+  function checklistEnviar(r) {
+    var c = checklistDe(r); if (!c) return null;
+    return c.map(function (f) { return { nombre: f.nombre, puntos: f.puntos.map(function (q) { var v = r.chk[q.id] || {}; return { id: q.id, texto: q.texto, estado: v.e || 'na', ocurre: v.m || '', solucion: v.s || '' }; }) }; });
   }
   function preguntasRespondidas(r) { return Object.keys(r.auto || {}).map(function (q) { return { p: q, v: r.auto[q].v, m: r.auto[q].m || '' }; }); }
   function enviarCola() {
@@ -569,6 +600,8 @@
       else if (t.id === 'p-rem-cuando') r.remate.cuando = t.value;
       else if (t.dataset.autm !== undefined) { var q = preguntas()[+t.dataset.autm]; r.auto[q] = r.auto[q] || {}; r.auto[q].m = t.value; }
       else if (t.id === 'p-firmante') r.firmante = t.value;
+      else if (t.dataset.chkm !== undefined) { r.chk[t.dataset.chkm] = r.chk[t.dataset.chkm] || {}; r.chk[t.dataset.chkm].m = t.value; }
+      else if (t.dataset.chks !== undefined) { r.chk[t.dataset.chks] = r.chk[t.dataset.chks] || {}; r.chk[t.dataset.chks].s = t.value; }
       else return;
       limpiarAviso(); guardarBorrador();
     });
@@ -587,6 +620,10 @@
       else if (acc === 'rem') { r.remate.v = b.dataset.v; pintarParte(); }
       else if (acc === 'aut') { var q = preguntas()[+b.dataset.q]; r.auto[q] = r.auto[q] || {}; r.auto[q].v = b.dataset.v; pintarParte(); }
       else if (acc === 'firma-x') { r.firma = ''; pintarParte(); }
+      else if (acc === 'chk') {
+        var sy = window.scrollY; r.chk[b.dataset.id] = r.chk[b.dataset.id] || {}; r.chk[b.dataset.id].e = b.dataset.v; pintarParte(); window.scrollTo(0, sy);
+        if (b.dataset.v === 'mal') { var ta = cu.querySelector('[data-chkm="' + b.dataset.id + '"]'); if (ta) ta.focus(); }
+      }
       else return;
       limpiarAviso(); guardarBorrador();
     });
@@ -606,7 +643,9 @@
       ],
       mantenimientos: [
         { id: 'P1', cliente: 'Residencial Puerta del Sol', puerta: 'GAR-01 Garaje entrada', poblacion: 'Lorca', ruta: 'Lorca 04', vencido: '20/12/2026', orden: '1',
-          ficha: { direccion: 'Avenida de Europa 4, Lorca', obligatorias: [], informativas: ['Rampa con mucha pendiente: dejar el coche arriba.'], llave: 'Llavero Lorca 04', mando: '', trinario: '1-0-1-1-0-0-1-0' } },
+          ficha: { direccion: 'Avenida de Europa 4, Lorca', obligatorias: [], informativas: ['Rampa con mucha pendiente: dejar el coche arriba.'], llave: 'Llavero Lorca 04', mando: '', trinario: '1-0-1-1-0-0-1-0',
+            checklist: [{ nombre: 'Elementos mecánicos', puntos: [{ id: 'M1', texto: 'Verificar que el movimiento de la puerta no origina ruido ni chirrido' }, { id: 'M2', texto: 'Cerradura y pestillera: verificar firmeza, funcionamiento, limpieza y engrase' }] },
+              { nombre: 'Elementos de seguridad', puntos: [{ id: 'S1', texto: 'Fotocélula exterior: verificar funcionamiento y limpieza' }] }] } },
         { id: 'P2', cliente: 'Edificio Alameda', puerta: 'GAR-01 Garaje', poblacion: 'Águilas', ruta: 'Águilas 1', vencido: '22/12/2026', orden: '2' }
       ] };
     vista('v-trabajo'); $('t-hola').textContent = 'Hola, Antonio'; estado('Modo ejemplo'); cargarPartes().then(pintar);

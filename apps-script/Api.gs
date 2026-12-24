@@ -82,6 +82,17 @@ function apiMiTrabajo_(t) {
   var ss = t.ss;
   var hoy = Utilities.formatDate(new Date(), ZONA, 'yyyyMMdd');
   var clientes = {}, puertas = {};
+  var tareas = apiTabla_(ss, 'Tareas'), familias = apiTabla_(ss, 'Familias').sort(function (x, y) { return (Number(x['Orden']) || 0) - (Number(y['Orden']) || 0); });
+  // Checklist de una puerta (las tareas que tiene asignadas, por familias)
+  function checklistDe(p) {
+    var ids = String(p['Checklist'] || '').split(',').map(function (x) { return x.trim(); }).filter(String);
+    if (!ids.length) return null;
+    var fs = familias.map(function (f) {
+      return { nombre: f['Familia'], puntos: tareas.filter(function (t) { return t['Familia'] === f['Letra'] && ids.indexOf(t['ID']) >= 0; })
+        .map(function (t) { return { id: t['ID'], texto: t['Tarea'] }; }) };
+    }).filter(function (f) { return f.puntos.length; });
+    return fs.length ? fs : null;
+  }
   apiTabla_(ss, 'Clientes').forEach(function (c) { clientes[c['ID']] = c; });
   apiTabla_(ss, 'Puertas').forEach(function (p) { puertas[p['ID']] = p; });
   var nombre = String(t.nombre).toLowerCase();
@@ -113,6 +124,7 @@ function apiMiTrabajo_(t) {
     if (pendiente) conAvisoPendiente[a['Puerta']] = true;
     var d = datosPuerta(a['Puerta']);
     d.ficha.queDice = a['Qué dice el cliente'] || '';
+    if (/manten/i.test(tipo) || apiSi_(a['Checklist en el parte'])) d.ficha.checklist = checklistDe(puertas[a['Puerta']] || {});
     var it = { id: a['ID'], ficha: d.ficha, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
       urgente: apiSi_(a['Urgente']), motivo: a['Motivo'] || a['Qué dice el cliente'] || '',
       fecha: String(a['Fecha'] || '').slice(0, 5), orden: apiIso_(a['Fecha']) + String(a['Fecha']).slice(11),
@@ -129,6 +141,7 @@ function apiMiTrabajo_(t) {
     if (mantHecho[id] && mantHecho[id] >= prox) return; // ya hecho, pendiente de que la oficina lo revise
     var d = datosPuerta(id);
     if (rutas.indexOf(String(d.ruta).toLowerCase()) < 0) return;
+    d.ficha.checklist = checklistDe(p);
     mant.push({ id: id, ficha: d.ficha, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
       vencido: p['Próxima revisión'], orden: prox, hecho: false });
   });
@@ -161,7 +174,7 @@ function apiFicha_(p, c) {
 }
 
 // ---------- Recibir un parte del técnico ----------
-var API_COLS_PARTE = ['ID envío app', 'Rematar', 'Autoevaluación', 'Llamar antes de ir'];
+var API_COLS_PARTE = ['ID envío app', 'Rematar', 'Autoevaluación', 'Llamar antes de ir', 'Checklist operario'];
 
 function apiFecha_(ms, conHora) { return ms ? Utilities.formatDate(new Date(Number(ms)), ZONA, conHora ? 'dd/MM/yyyy HH:mm' : 'dd/MM/yyyy') : ''; }
 
@@ -244,6 +257,16 @@ function apiEnviarParte_(t, p) {
     poner('Rematar', rem);
     if (auto) poner('Autoevaluación', auto);
     if (ll) poner('Llamar antes de ir', ll);
+    if (p.checklist && p.checklist.length) {
+      var chk = p.checklist.map(function (f) {
+        return { nombre: String(f.nombre || ''), puntos: (f.puntos || []).map(function (q) {
+          var e = /^(ok|mal|na)$/.test(q.estado) ? q.estado : 'na', o = { id: String(q.id || ''), texto: String(q.texto || ''), estado: e };
+          if (e === 'mal') { o.ocurre = String(q.ocurre || '').trim().slice(0, 300); o.solucion = String(q.solucion || '').trim().slice(0, 300); }
+          return o;
+        }) };
+      });
+      poner('Checklist operario', JSON.stringify(chk));
+    }
     poner('ID envío app', p.uuid);
     poner('Estado', 'Por revisar');
     SpreadsheetApp.flush();

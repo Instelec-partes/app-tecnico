@@ -190,3 +190,20 @@ button { font: inherit; cursor: pointer; }
 .p-firma-vacia { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #B9B9C0; font-size: 16px; pointer-events: none; }
 .p-sec #p-firmante { margin-top: 10px; }
 .f-pie-txt.gris { color: var(--gris); }
+
+/* Checklist en el parte */
+.p-prog { height: 8px; background: var(--gris-claro); border-radius: 4px; overflow: hidden; margin-bottom: 6px; }
+.p-prog span { display: block; height: 100%; background: var(--verde); }
+.p-fam { font-size: 13px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--gris); margin: 16px 0 6px; }
+.p-chk { border: 1px solid var(--gris-claro); border-left: 5px solid #C9C9D0; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: #fff; }
+.p-chk p { margin: 0 0 8px; font-size: 15.5px; line-height: 1.35; }
+.p-chk.ok { border-left-color: var(--verde); background: var(--verde-fondo); }
+.p-chk.mal { border-left-color: var(--rojo); background: #FDECEE; }
+.p-chk.na { border-left-color: #E8A33D; background: #FFF6E8; }
+.p-chk-b { display: flex; gap: 8px; }
+.p-chk-b button { flex: 1; padding: 11px 4px; border: 1.5px solid #C9C9D0; border-radius: 9px; background: #fff; font-weight: 800; font-size: 16px; color: #33333A; }
+.p-chk-b button:nth-child(3) { flex: 1.4; font-size: 14px; }
+.p-chk.ok .p-chk-b button.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.p-chk.mal .p-chk-b button.on { background: var(--rojo); border-color: var(--rojo); color: #fff; }
+.p-chk.na .p-chk-b button.on { background: #E8A33D; border-color: #E8A33D; color: #fff; }
+.p-chk textarea { margin-top: 8px; }
