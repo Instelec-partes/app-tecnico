@@ -597,7 +597,7 @@
       if (i >= lista.length) return Promise.resolve();
       var r = lista[i];
       return usuario.getIdToken().then(function (token) {
-        var cuerpo = r.tipo === 'toma' ? { idToken: token, accion: 'enviarToma', toma: { uuid: r.uuid, puerta: r.puerta, plantilla: r.plantilla, datos: r.datos, enviado: r.enviadoTs } }
+        var cuerpo = r.tipo === 'toma' ? { idToken: token, accion: 'enviarToma', toma: { uuid: r.uuid, puerta: r.puerta, plantilla: r.plantilla, datos: r.datos, fotos: r.fotos || {}, enviado: r.enviadoTs } }
           : { idToken: token, accion: 'enviarParte', parte: cargaUtil(r) };
         return fetch(window.API_URL, { method: 'POST', body: JSON.stringify(cuerpo) });
       }).then(function (x) { return x.json(); }).then(function (x) {
@@ -708,7 +708,10 @@
     if (r.fechaAnterior) h += '<div class="t2-nota">Vienen rellenos los datos de la toma anterior (' + esc(r.fechaAnterior.split('-').reverse().join('/')) + '). Cambia solo lo que no coincida.</div>';
     h += secs.map(function (sn) {
       var lista = porSec[sn], hechas = lista.filter(function (q) { return String(r.datos[q.id] || '').trim(); }).length;
-      return '<details class="t2-sec"><summary>' + esc(sn) + ' <span>' + hechas + '/' + lista.length + '</span></summary>' + lista.map(campoToma).join('') + '</details>';
+      var pideF = lista.some(function (q) { return q.foto !== false; }), fs = (r.fotos || {})[sn] || [];
+      var fotosH = pideF ? '<div class="t2-fotos">' + fs.map(function (d, i) { return '<div class="t2-foto"><img src="' + d + '" alt=""><button data-acc="tfoto-x" data-sec="' + esc(sn) + '" data-i="' + i + '">Quitar</button></div>'; }).join('') +
+        (fs.length < 2 ? '<label class="t2-foto-btn">📷 Foto<input type="file" accept="image/*" capture="environment" data-tfoto="' + esc(sn) + '" hidden></label>' : '') + '</div>' : '';
+      return '<details class="t2-sec"' + (r.abierta === sn ? ' open' : '') + '><summary>' + esc(sn) + ' <span>' + hechas + '/' + lista.length + (fs.length ? ' · 📷' + fs.length : '') + '</span></summary>' + fotosH + lista.map(campoToma).join('') + '</details>';
     }).join('');
     $('t2-cuerpo').innerHTML = h;
     ponerLeer($('t2-cuerpo'));
@@ -751,10 +754,19 @@
       r.datos[q] = t.value; return true;
     };
     cu.addEventListener('input', function (e) { if (e.target.tagName !== 'SELECT' && poner(e.target)) guardarToma(); });
-    cu.addEventListener('change', function (e) { if (e.target.tagName === 'SELECT' && poner(e.target)) { guardarToma(); var s = e.target.closest('details'); if (s) { var n = s.querySelectorAll('[data-q]'), ok = 0, ids = {}; n.forEach(function (x) { ids[x.dataset.q] = 1; }); Object.keys(ids).forEach(function (k) { if (String(TOMA_ACT.datos[k] || '').trim()) ok++; }); s.querySelector('summary span').textContent = ok + '/' + Object.keys(ids).length; } } });
+    cu.addEventListener('change', function (e) {
+      var sec = e.target.dataset && e.target.dataset.tfoto;
+      if (sec !== undefined && e.target.files && e.target.files[0] && TOMA_ACT) {
+        var r = TOMA_ACT; flot('Preparando la foto…');
+        comprimir(e.target.files[0]).then(function (d) { r.fotos = r.fotos || {}; (r.fotos[sec] = r.fotos[sec] || []).push(d); r.abierta = sec; dbPut(r); if (TOMA_ACT === r) pintarToma(); })
+          .catch(function (er) { flot(er.message); });
+        return;
+      }
+      if (e.target.tagName === 'SELECT' && poner(e.target)) { guardarToma(); var s = e.target.closest('details'); if (s) { var n = s.querySelectorAll('[data-q]'), ok = 0, ids = {}; n.forEach(function (x) { ids[x.dataset.q] = 1; }); Object.keys(ids).forEach(function (k) { if (String(TOMA_ACT.datos[k] || '').trim()) ok++; }); s.querySelector('summary span').textContent = ok + '/' + Object.keys(ids).length; } } });
     cu.addEventListener('click', function (e) {
       var b = e.target.closest('[data-acc]'), r = TOMA_ACT; if (!b || !r) return;
       if (b.dataset.acc === 'tipo') { r.plantilla = b.dataset.v; dbPut(r); pintarToma(); }
+      else if (b.dataset.acc === 'tfoto-x') { if (!confirm('¿Quitar esta foto?')) return; (r.fotos[b.dataset.sec] || []).splice(+b.dataset.i, 1); r.abierta = b.dataset.sec; dbPut(r); pintarToma(); }
       else if (b.dataset.acc === 'tipo-x') { if (!confirm('¿Cambiar el tipo de puerta? Las respuestas que ya has puesto se conservan.')) return; r.plantilla = ''; dbPut(r); pintarToma(); }
     });
   }

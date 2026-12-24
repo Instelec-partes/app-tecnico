@@ -115,7 +115,7 @@ function apiMiTrabajo_(t) {
   function tomaDe(idP) {
     var x = tomasAct[idP], d = {};
     if (x) { try { d = JSON.parse(x['Datos'] || '{}'); } catch (e) {} }
-    return { plantilla: x ? x['Plantilla'] : '', anterior: d, fechaAnterior: x ? String(x['Fecha'] || '').slice(0, 10) : '' };
+    return { plantilla: x ? x['Plantilla'] : String((puertas[idP] || {})['Plantilla toma'] || ''), anterior: d, fechaAnterior: x ? String(x['Fecha'] || '').slice(0, 10) : '' };
   }
   var tablaAv = apiTabla_(ss, 'Avisos');
   tablaAv.forEach(function (a) {
@@ -177,7 +177,7 @@ function apiMiTrabajo_(t) {
     apiTabla_(ss, 'Plantillas toma de datos').forEach(function (q) {
       if (/^n/i.test(q['Activa'] || '')) return;
       (plantillasToma[q['Plantilla']] = plantillasToma[q['Plantilla']] || []).push({ sec: q['Sección'], orden: Number(q['Orden']) || 0, id: q['ID pregunta'],
-        txt: q['Pregunta'], tipo: q['Tipo'], ops: String(q['Opciones'] || '').split(' ; ').filter(String) });
+        txt: q['Pregunta'], tipo: q['Tipo'], ops: String(q['Opciones'] || '').split(' ; ').filter(String), foto: !/^n/i.test(q['Pide foto'] || 'Sí') });
     });
     Object.keys(plantillasToma).forEach(function (k) { plantillasToma[k].sort(function (a, b) { return a.orden - b.orden; }); });
   }
@@ -345,7 +345,7 @@ function apiEnviarToma_(t, x) {
   try {
     var ss = t.ss, sh = ss.getSheetByName('Tomas de datos');
     if (!sh) throw new Error('Falta la pestaña «Tomas de datos»');
-    apiAsegurarColumnas_(sh, ['ID envío app']);
+    apiAsegurarColumnas_(sh, ['ID envío app', 'Fotos']);
     var v = sh.getDataRange().getValues(), cab = v[0].map(String), col = function (c) { return cab.indexOf(c); };
     var uuid = String(x.uuid || '');
     for (var i = 1; i < v.length; i++) if (uuid && String(v[i][col('ID envío app')]) === uuid) return { ok: true, id: String(v[i][col('ID')]), repetido: true };
@@ -353,13 +353,19 @@ function apiEnviarToma_(t, x) {
     var pu = apiTabla_(ss, 'Puertas').filter(function (p) { return p['ID'] === idP; })[0];
     if (!pu) throw new Error('No encuentro la puerta');
     if (!x.plantilla) throw new Error('Falta el tipo de puerta (plantilla)');
-    for (var j = 1; j < v.length; j++) if (String(v[j][col('Puerta')]) === idP && v[j][col('Estado')] === 'Actual') sh.getRange(j + 1, col('Estado') + 1).setValue('Historial');
     var ahora = new Date(Number(x.enviado) || Date.now());
     var id = 'T-A' + Utilities.formatDate(ahora, ZONA, 'yyMMddHHmmss');
     var fila = cab.map(function () { return ''; });
     var pon = function (c, val) { if (col(c) >= 0) fila[col(c)] = val; };
     pon('ID', id); pon('Puerta', idP); pon('Cliente', pu['Cliente']); pon('Fecha', Utilities.formatDate(ahora, ZONA, 'yyyy-MM-dd HH:mm'));
-    pon('Plantilla', String(x.plantilla)); pon('Estado', 'Actual'); pon('Realizada por', t.nombre); pon('Origen', 'App del técnico');
+    var fotos = {};
+    Object.keys(x.fotos || {}).forEach(function (sec, i) {
+      fotos[sec] = (x.fotos[sec] || []).slice(0, 2).map(function (d, k) {
+        return apiGuardarImagen_(d, 'Toma_' + idP + '_' + id + '_' + i + '_' + (k + 1));
+      }).filter(String);
+    });
+    pon('Fotos', JSON.stringify(fotos));
+    pon('Plantilla', String(x.plantilla)); pon('Estado', 'Por revisar'); pon('Realizada por', t.nombre); pon('Origen', 'App del técnico');
     pon('Datos', JSON.stringify(x.datos || {})); pon('ID envío app', uuid);
     sh.getRange(sh.getLastRow() + 1, 1, 1, fila.length).setNumberFormat('@').setValues([fila]);
     var shP = ss.getSheetByName('Puertas'), vp = shP.getDataRange().getValues(), cp = vp[0].map(String);
