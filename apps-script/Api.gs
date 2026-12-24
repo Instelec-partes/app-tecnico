@@ -89,7 +89,7 @@ function apiMiTrabajo_(t) {
   function datosPuerta(idP) {
     var p = puertas[idP] || {}, c = clientes[p['Cliente']] || {};
     return { cliente: c['Nombre'] || '', puerta: p['Nombre'] || idP || '', poblacion: c['Población'] || '',
-      ruta: p['Ruta propia'] || c['Ruta'] || '' };
+      ruta: p['Ruta propia'] || c['Ruta'] || '', ficha: apiFicha_(p, c) };
   }
 
   var avisos = [], mant = [], conAvisoPendiente = {};
@@ -104,7 +104,8 @@ function apiMiTrabajo_(t) {
     if (!pendiente && !hecho) return;
     if (pendiente) conAvisoPendiente[a['Puerta']] = true;
     var d = datosPuerta(a['Puerta']);
-    var it = { id: a['ID'], cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
+    d.ficha.queDice = a['Qué dice el cliente'] || '';
+    var it = { id: a['ID'], ficha: d.ficha, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
       urgente: apiSi_(a['Urgente']), motivo: a['Motivo'] || a['Qué dice el cliente'] || '',
       fecha: String(a['Fecha'] || '').slice(0, 5), orden: apiIso_(a['Fecha']) + String(a['Fecha']).slice(11),
       hecho: hecho, estadoTxt: hecho ? 'enviado a la oficina' : '' };
@@ -119,11 +120,30 @@ function apiMiTrabajo_(t) {
     if (!prox || prox > hoy) return;
     var d = datosPuerta(id);
     if (rutas.indexOf(String(d.ruta).toLowerCase()) < 0) return;
-    mant.push({ id: id, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
+    mant.push({ id: id, ficha: d.ficha, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
       vencido: p['Próxima revisión'], orden: prox, hecho: false });
   });
 
   return { ok: true, tecnico: { nombre: t.nombre }, rutas: t.rutas, avisos: avisos, mantenimientos: mant, hoy: hoy };
+}
+
+// Datos de la ficha del aviso (lo que ve el técnico antes de empezar)
+function apiFicha_(p, c) {
+  var ind = String(p['Indicaciones antes de intervenir'] || '').trim();
+  var conc = String(p['Concertar visita'] || '').trim();
+  var tel = (conc.match(/(\+?\d[\d\s]{7,}\d)/) || [])[1] || '';
+  var foto = String(p['Foto'] || '').trim();
+  return {
+    direccion: [c['Dirección'], c['Población']].filter(String).join(', '),
+    coordenadas: String(p['Coordenadas'] || c['Coordenadas'] || '').replace(/\s+/g, ''),
+    foto: /^https?:\/\//.test(foto) ? foto : '',
+    obligatorias: ind ? [ind] : [],
+    informativas: [],
+    llave: apiSi_(p['Llave mecánica']) ? 'En el llavero de la ruta' : '',
+    mando: apiSi_(p['Mando']) ? 'En el llavero de la ruta' : '',
+    trinario: String(p['Código trinario'] || '').trim(),
+    concertar: conc ? { texto: conc, telefono: tel.replace(/\s/g, ''), notas: String(p['Concertar visita · notas'] || '').trim() } : null
+  };
 }
 
 // Prueba desde el editor (no hace falta usuario de Firebase)

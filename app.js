@@ -176,7 +176,11 @@
       .concat((datos.mantenimientos || []).map(function (x) { x.clase = 'mant'; return x; }));
     return todos.filter(function (x) { return String(x.id) === String(id); })[0] || null;
   }
-  function claveLeido(it) { return 'mt_leido_' + it.id; }
+  function claveLeido(it) {
+    var t = ((it.ficha || {}).obligatorias || []).join('|'), h = 0;
+    for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+    return 'mt_leido_' + it.id + '_' + h;
+  }
   function leido(it) { return !!leer(claveLeido(it)); }
 
   function abrirFicha(id) {
@@ -215,7 +219,7 @@
     var ent = filaEnt('Llave', f.llave) + filaEnt('Mando', f.mando) + filaEnt('Código', f.trinario);
     if (ent) h += '<div class="f-caja f-ent"><div class="tit">CÓMO ENTRAR</div>' + ent + '</div>';
     // 5 · Concertar visita
-    if (f.concertar && (f.concertar.nombre || f.concertar.telefono)) h += '<button class="f-concertar" id="f-concertar"><span>📞 Concertar visita</span><span>›</span></button>';
+    if (f.concertar && (f.concertar.texto || f.concertar.nombre || f.concertar.telefono)) h += '<button class="f-concertar" id="f-concertar"><span>📞 Concertar visita</span><span>›</span></button>';
     // 6 · El aviso
     h += '<div class="f-caja f-aviso"><div class="tit">' + (it.clase === 'mant' ? 'MANTENIMIENTO' : 'EL AVISO') + '</div>';
     if (it.urgente) h += '<p><span class="chip urg">URGENTE</span></p>';
@@ -248,6 +252,7 @@
       if (e.target.closest('#f-concertar')) {
         var c = (fichaActual.ficha || {}).concertar || {};
         var h = '';
+        if (c.texto) h += '<div class="dato"><small>Persona de contacto</small>' + esc(c.texto) + '</div>';
         if (c.nombre) h += '<div class="dato"><small>Nombre</small>' + esc(c.nombre) + (c.cargo ? ' · ' + esc(c.cargo) : '') + '</div>';
         if (c.notas) h += '<div class="dato"><small>Notas de la oficina</small>' + esc(c.notas) + '</div>';
         if (c.telefono) h += '<a class="llamar" href="tel:' + esc(String(c.telefono).replace(/\s/g, '')) + '">Llamar · ' + esc(c.telefono) + '</a>';
