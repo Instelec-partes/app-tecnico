@@ -18,6 +18,7 @@ function doPost(e) {
     var t = apiTecnico_(correo);
     if (b.accion === 'miTrabajo') return apiJson_(apiMiTrabajo_(t));
     if (b.accion === 'enviarParte') return apiJson_(apiEnviarParte_(t, b.parte || {}));
+    if (b.accion === 'enviarToma') return apiJson_(apiEnviarToma_(t, b.toma || {}));
     throw new Error('Acción desconocida');
   } catch (err) {
     return apiJson_({ ok: false, error: String(err && err.message || err) });
@@ -104,7 +105,18 @@ function apiMiTrabajo_(t) {
       ruta: p['Ruta propia'] || c['Ruta'] || '', ficha: apiFicha_(p, c) };
   }
 
-  var avisos = [], mant = [], conAvisoPendiente = {}, mantHecho = {};
+  var avisos = [], mant = [], conAvisoPendiente = {}, mantHecho = {}, listados = {};
+  // Toma de datos pedida desde la oficina: la última toma de esa puerta sirve para rellenar el formulario
+  var hayToma = Object.keys(puertas).some(function (id) { return apiSi_(puertas[id]['Pedir toma de datos']); });
+  var tomasAct = {};
+  if (hayToma && ss.getSheetByName('Tomas de datos')) apiTabla_(ss, 'Tomas de datos').forEach(function (x) {
+    if (x['Puerta'] && x['Estado'] === 'Actual') tomasAct[x['Puerta']] = x;
+  });
+  function tomaDe(idP) {
+    var x = tomasAct[idP], d = {};
+    if (x) { try { d = JSON.parse(x['Datos'] || '{}'); } catch (e) {} }
+    return { plantilla: x ? x['Plantilla'] : '', anterior: d, fechaAnterior: x ? String(x['Fecha'] || '').slice(0, 10) : '' };
+  }
   var tablaAv = apiTabla_(ss, 'Avisos');
   tablaAv.forEach(function (a) {
     if (/manten/i.test(a['Tipo'] || '') && !/^pendiente/i.test(a['Estado'] || '')) {
@@ -124,8 +136,10 @@ function apiMiTrabajo_(t) {
     if (pendiente) conAvisoPendiente[a['Puerta']] = true;
     var d = datosPuerta(a['Puerta']);
     d.ficha.queDice = a['Qué dice el cliente'] || '';
-    if (/manten/i.test(tipo) || apiSi_(a['Checklist en el parte'])) d.ficha.checklist = checklistDe(puertas[a['Puerta']] || {});
-    var it = { id: a['ID'], ficha: d.ficha, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
+    var pA = puertas[a['Puerta']] || {};
+    if (/manten/i.test(tipo) ? apiSi_(pA['Checklist activo']) : apiSi_(a['Checklist en el parte'])) d.ficha.checklist = checklistDe(pA);
+    if (apiSi_(pA['Pedir toma de datos'])) { d.ficha.toma = tomaDe(a['Puerta']); listados[a['Puerta']] = true; }
+    var it = { id: a['ID'], puertaId: a['Puerta'], ficha: d.ficha, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
       urgente: apiSi_(a['Urgente']), motivo: a['Motivo'] || a['Qué dice el cliente'] || '',
       fecha: String(a['Fecha'] || '').slice(0, 5), orden: apiIso_(a['Fecha']) + String(a['Fecha']).slice(11),
       hecho: hecho, estadoTxt: hecho ? 'enviado a la oficina' : '' };
@@ -141,17 +155,39 @@ function apiMiTrabajo_(t) {
     if (mantHecho[id] && mantHecho[id] >= prox) return; // ya hecho, pendiente de que la oficina lo revise
     var d = datosPuerta(id);
     if (rutas.indexOf(String(d.ruta).toLowerCase()) < 0) return;
-    d.ficha.checklist = checklistDe(p);
-    mant.push({ id: id, ficha: d.ficha, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
+    if (apiSi_(p['Checklist activo'])) d.ficha.checklist = checklistDe(p);
+    if (apiSi_(p['Pedir toma de datos'])) { d.ficha.toma = tomaDe(id); listados[id] = true; }
+    mant.push({ id: id, puertaId: id, ficha: d.ficha, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
       vencido: p['Próxima revisión'], orden: prox, hecho: false });
   });
+
+  // Puertas con toma de datos pedida que no tienen ningún trabajo en su lista (de sus rutas o sin ruta)
+  Object.keys(puertas).forEach(function (id) {
+    var p = puertas[id];
+    if (!apiSi_(p['Pedir toma de datos']) || listados[id]) return;
+    var d = datosPuerta(id);
+    if (d.ruta && rutas.indexOf(String(d.ruta).toLowerCase()) < 0) return;
+    d.ficha.toma = tomaDe(id);
+    mant.push({ id: 'TD-' + id, puertaId: id, soloToma: true, ficha: d.ficha, cliente: d.cliente, puerta: d.puerta, poblacion: d.poblacion, ruta: d.ruta,
+      motivo: 'Toma de datos de la puerta', orden: '99999999', hecho: false });
+  });
+  var plantillasToma = null;
+  if (hayToma && ss.getSheetByName('Plantillas toma de datos')) {
+    plantillasToma = {};
+    apiTabla_(ss, 'Plantillas toma de datos').forEach(function (q) {
+      if (/^n/i.test(q['Activa'] || '')) return;
+      (plantillasToma[q['Plantilla']] = plantillasToma[q['Plantilla']] || []).push({ sec: q['Sección'], orden: Number(q['Orden']) || 0, id: q['ID pregunta'],
+        txt: q['Pregunta'], tipo: q['Tipo'], ops: String(q['Opciones'] || '').split(' ; ').filter(String) });
+    });
+    Object.keys(plantillasToma).forEach(function (k) { plantillasToma[k].sort(function (a, b) { return a.orden - b.orden; }); });
+  }
 
   var cfg = {};
   apiTabla_(ss, 'Configuración').forEach(function (f) { cfg[f['Clave']] = f['Valor']; });
   var preg = apiTabla_(ss, 'Listas').filter(function (x) { return x['Lista'] === 'Preguntas de verificación final' && (!('Activa' in x) || x['Activa'] === '' || apiSi_(x['Activa'])); })
     .map(function (x) { return x['Valor']; }).filter(String);
   return { ok: true, tecnico: { nombre: t.nombre }, rutas: t.rutas, avisos: avisos, mantenimientos: mant, hoy: hoy,
-    verificacion: preg, margenCita: Number(cfg['Llamar antes de ir · minutos antes']) || 60 };
+    verificacion: preg, plantillasToma: plantillasToma, margenCita: Number(cfg['Llamar antes de ir · minutos antes']) || 60 };
 }
 
 // Datos de la ficha del aviso (lo que ve el técnico antes de empezar)
@@ -301,4 +337,33 @@ function probarMiTrabajo() {
 function probarPermisosParte() {
   var c = apiCarpetaFotos_();
   Logger.log('Carpeta de fotos: ' + c.getName() + ' · ' + c.getUrl());
+}
+
+// ---------- Recibir una toma de datos del técnico ----------
+function apiEnviarToma_(t, x) {
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var ss = t.ss, sh = ss.getSheetByName('Tomas de datos');
+    if (!sh) throw new Error('Falta la pestaña «Tomas de datos»');
+    apiAsegurarColumnas_(sh, ['ID envío app']);
+    var v = sh.getDataRange().getValues(), cab = v[0].map(String), col = function (c) { return cab.indexOf(c); };
+    var uuid = String(x.uuid || '');
+    for (var i = 1; i < v.length; i++) if (uuid && String(v[i][col('ID envío app')]) === uuid) return { ok: true, id: String(v[i][col('ID')]), repetido: true };
+    var idP = String(x.puerta || '');
+    var pu = apiTabla_(ss, 'Puertas').filter(function (p) { return p['ID'] === idP; })[0];
+    if (!pu) throw new Error('No encuentro la puerta');
+    if (!x.plantilla) throw new Error('Falta el tipo de puerta (plantilla)');
+    for (var j = 1; j < v.length; j++) if (String(v[j][col('Puerta')]) === idP && v[j][col('Estado')] === 'Actual') sh.getRange(j + 1, col('Estado') + 1).setValue('Historial');
+    var ahora = new Date(Number(x.enviado) || Date.now());
+    var id = 'T-A' + Utilities.formatDate(ahora, ZONA, 'yyMMddHHmmss');
+    var fila = cab.map(function () { return ''; });
+    var pon = function (c, val) { if (col(c) >= 0) fila[col(c)] = val; };
+    pon('ID', id); pon('Puerta', idP); pon('Cliente', pu['Cliente']); pon('Fecha', Utilities.formatDate(ahora, ZONA, 'yyyy-MM-dd HH:mm'));
+    pon('Plantilla', String(x.plantilla)); pon('Estado', 'Actual'); pon('Realizada por', t.nombre); pon('Origen', 'App del técnico');
+    pon('Datos', JSON.stringify(x.datos || {})); pon('ID envío app', uuid);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, fila.length).setNumberFormat('@').setValues([fila]);
+    var shP = ss.getSheetByName('Puertas'), vp = shP.getDataRange().getValues(), cp = vp[0].map(String);
+    for (var k = 1; k < vp.length; k++) if (String(vp[k][cp.indexOf('ID')]) === idP) { if (cp.indexOf('Pedir toma de datos') >= 0) shP.getRange(k + 1, cp.indexOf('Pedir toma de datos') + 1).setValue('No'); break; }
+    return { ok: true, id: id };
+  } finally { lock.releaseLock(); }
 }
