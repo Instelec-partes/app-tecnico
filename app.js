@@ -7,7 +7,7 @@
   var pestana = leer('mt_pestana') || 'avisos';
   var PREG_DEF = ['¿Funciona bien y la has probado varias veces?', '¿Estás seguro de que no volverá a fallar por lo mismo?',
     '¿Has terminado todo lo que tenías que hacer en este trabajo?', '¿Queda todo como el cliente espera?', '¿Te irías tranquilo si esta puerta fuera la de tu casa?'];
-  var TOMA_ACT = null, tGuardarT = null;
+  var TOMA_ACT = null, tGuardarT = null, FUERA = '';
   var PARTES = {}, colaPend = [], PARTE_ACT = null, enviando = false, tGuardar = null, DBP = null;
 
   function leer(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -100,7 +100,9 @@
       })
       .then(function (r) { return r.json(); })
       .then(function (r) {
+        if (!r.ok && r.fueraHorario) { FUERA = r.error; estado(r.error, true); pintar(); return; }
         if (!r.ok) throw new Error(r.error || 'Error');
+        FUERA = '';
         r._ts = Date.now();
         datos = r; guardar('mt_datos_' + usuario.uid, JSON.stringify(r));
         $('t-hola').textContent = 'Hola, ' + r.tecnico.nombre;
@@ -138,6 +140,7 @@
   function pintar() {
     var L = $('t-lista');
     document.querySelectorAll('#t-pestanas button').forEach(function (b) { b.classList.toggle('on', b.dataset.p === pestana); });
+    if (FUERA) { L.innerHTML = '<div class="vacio">🕒 ' + esc(FUERA) + (colaPend.length ? '<br><br>Lo que tienes guardado se enviará igualmente.' : '') + '</div>'; return; }
     if (!datos) { L.innerHTML = '<div class="vacio">' + (window.API_URL ? 'Cargando tu trabajo…' : 'Aquí verás tus avisos y mantenimientos.') + '</div>'; $('n-avisos').textContent = ''; $('n-mant').textContent = ''; return; }
     var av = (datos.avisos || []).map(function (x) { x.clase = 'aviso'; return marcarLocal(x); });
     var mt = (datos.mantenimientos || []).map(function (x) { x.clase = 'mant'; return marcarLocal(x); });

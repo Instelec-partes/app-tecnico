@@ -16,7 +16,7 @@ function doPost(e) {
     var b = JSON.parse(e.postData.contents || '{}');
     var correo = apiVerificar_(b.idToken);
     var t = apiTecnico_(correo);
-    if (b.accion === 'miTrabajo') return apiJson_(apiMiTrabajo_(t));
+    if (b.accion === 'miTrabajo') { var fh = apiFueraHorario_(t.p); if (fh) return apiJson_({ ok: false, error: fh, fueraHorario: true }); return apiJson_(apiMiTrabajo_(t)); }
     if (b.accion === 'enviarParte') return apiJson_(apiEnviarParte_(t, b.parte || {}));
     if (b.accion === 'enviarToma') return apiJson_(apiEnviarToma_(t, b.toma || {}));
     throw new Error('Acción desconocida');
@@ -71,7 +71,7 @@ function apiTecnico_(correo) {
       return String(r['Operario']).toLowerCase() === String(nombre).toLowerCase();
     }).map(function (r) { return r['Ruta']; });
   }
-  return { ss: ss, correo: correo, nombre: nombre, rutas: rutas };
+  return { ss: ss, correo: correo, nombre: nombre, rutas: rutas, p: p };
 }
 
 function apiIso_(dmy) {
@@ -372,4 +372,19 @@ function apiEnviarToma_(t, x) {
     for (var k = 1; k < vp.length; k++) if (String(vp[k][cp.indexOf('ID')]) === idP) { if (cp.indexOf('Pedir toma de datos') >= 0) shP.getRange(k + 1, cp.indexOf('Pedir toma de datos') + 1).setValue('No'); break; }
     return { ok: true, id: id };
   } finally { lock.releaseLock(); }
+}
+
+// Horario en que el técnico puede usar la app (Personal › «Horario app»). Vacío = sin límite.
+// Los partes hechos dentro del horario se reciben siempre, aunque lleguen después (sin cobertura).
+function apiFueraHorario_(p) {
+  var o = {}; try { o = JSON.parse((p && p['Horario app']) || '{}') || {}; } catch (e) { return ''; }
+  if (!Object.keys(o).length) return '';
+  var ahora = new Date(), dia = ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'][Number(Utilities.formatDate(ahora, ZONA, 'u')) % 7];
+  var hm = Utilities.formatDate(ahora, ZONA, 'HH:mm'), x = o[dia] || {};
+  if (!x.on) return 'Hoy no tienes la app disponible. Si lo necesitas, habla con la oficina.';
+  var tramos = [x.m, x.t].filter(Boolean);
+  if (!tramos.length) return '';
+  var dentro = tramos.some(function (tr) { var m = String(tr).match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/); if (!m) return true;
+    var a = ('0' + m[1]).slice(-2) + ':' + m[2], b = ('0' + m[3]).slice(-2) + ':' + m[4]; return hm >= a && hm <= b; });
+  return dentro ? '' : 'Fuera de tu horario (' + tramos.join(' y ') + '). Si lo necesitas, habla con la oficina.';
 }
