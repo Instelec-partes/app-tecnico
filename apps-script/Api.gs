@@ -119,6 +119,7 @@ function apiMiTrabajo_(t) {
   }
   var tablaAv = apiTabla_(ss, 'Avisos');
   tablaAv.forEach(function (a) {
+    if (/anulad/i.test(a['Estado'] || '')) return; // los anulados no cuentan como hechos
     if (/manten/i.test(a['Tipo'] || '') && !/^pendiente/i.test(a['Estado'] || '')) {
       var f = apiIso_(a['Fecha firma']) || apiIso_(a['Salida']) || apiIso_(a['Fecha']);
       if (f && (!mantHecho[a['Puerta']] || f > mantHecho[a['Puerta']])) mantHecho[a['Puerta']] = f;
@@ -126,6 +127,7 @@ function apiMiTrabajo_(t) {
   });
   tablaAv.forEach(function (a) {
     if (String(a['Operario']).toLowerCase() !== nombre) return;
+    if (/anulad/i.test(a['Estado'] || '')) return;
     var tipo = String(a['Tipo'] || '');
     if (/gesti/i.test(tipo)) return;
     var estado = String(a['Estado'] || '');
