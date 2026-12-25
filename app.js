@@ -449,6 +449,7 @@
     $('p-puerta').textContent = (it.puerta || '') + (it.poblacion ? ' · ' + it.poblacion : '');
     $('p-pie-txt').textContent = 'Se guarda solo mientras escribes.'; $('p-pie-txt').classList.add('gris');
     vista('v-parte'); pintarParte(); window.scrollTo(0, 0);
+    var cabP = document.querySelector('#v-parte .cab'); if (cabP) document.documentElement.style.setProperty('--cabH', cabP.offsetHeight + 'px');
     history.pushState({ v: 'parte', id: it.id }, '');
   }
   function checklistDe(r) { var it = buscarItem(r.id); var c = it && it.ficha && it.ficha.checklist; return c && c.length ? c : null; }
